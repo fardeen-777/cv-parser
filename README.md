@@ -1,11 +1,11 @@
-CV PARSER
+# CV Parser
 
-HOW TO OPEN
+## HOW TO OPEN
 Open the website link in Google Chrome or Microsoft Edge. There is nothing to install.
 CVs are read on your own computer and are never uploaded to the website.
 (Offline copy: download this repository as a zip, unzip it, and double-click index.html.)
 
-WHERE YOUR RECORDS ARE SAVED - PLEASE READ
+## WHERE YOUR RECORDS ARE SAVED - PLEASE READ
 - Records are saved inside the browser on this computer only.
 - Other people do not see your records, and you do not see theirs.
   Each person has their own separate list.
@@ -16,12 +16,12 @@ WHERE YOUR RECORDS ARE SAVED - PLEASE READ
     * use a private / incognito window (nothing is kept after it closes).
 - Updates to the website do not delete records.
 
-BACK UP OFTEN
+## BACK UP OFTEN
 On any batch page, or on the Records page, press "Download Excel".
 Keep that file somewhere safe, such as a shared drive. That file is your
 backup and the easiest way to share results with the team.
 
-TIPS
+## TIPS
 - The first scanned CV takes longer, because the reader starts up.
   After that, each scan usually takes 10 to 60 seconds.
 - Keep the page open while a batch is being read. If you close or reload it,
