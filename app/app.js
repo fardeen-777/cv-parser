@@ -936,6 +936,30 @@ function viewCv(main, id) {
   const form = $('#cvForm');
   form.addEventListener('input', () => { form.dataset.dirty = '1'; });
   $$('[data-fill]').forEach((bt) => { bt.onclick = () => { const el = document.getElementById(bt.dataset.fill); if (!el) return; el.value = el.id === 'f_dob' ? isoToDmy(bt.dataset.val) : bt.dataset.val; if (el.id === 'f_dob') el.dispatchEvent(new Event('input', { bubbles: true })); el.closest('.field').classList.add('answered'); form.dataset.dirty = '1'; el.focus(); }; });
+  // Editing the address re-reads the district and thana/upazila of the permanent address. A box the user typed in
+  // themselves is never overwritten; a near match is only offered as a suggestion.
+  const placeEls = { district: $('#f_district'), upazila: $('#f_upazila') };
+  for (const el of Object.values(placeEls)) el.addEventListener('input', () => { el.dataset.manual = el.value.trim() ? '1' : ''; });
+  $('#f_address').addEventListener('input', () => {
+    const v = $('#f_address').value;
+    const m = v.match(/Permanent(?:\s+address)?\s*[:;\-]\s*([\s\S]*)$/i);
+    const src = m ? m[1] : (/^\s*Present(?:\s+address)?\s*[:;\-]/i.test(v) ? '' : v);
+    const found = window.CVPlaces ? CVPlaces.findPlace(src) : { district: {}, upazila: {} };
+    for (const [k, el] of Object.entries(placeEls)) {
+      const f = found[k] || {};
+      const box = el.closest('.field');
+      $$('.autoplace', box).forEach((x) => x.remove());
+      if (el.dataset.manual === '1') continue;
+      if (f.value) { el.value = f.value; el.dataset.auto = '1'; box.classList.remove('miss'); box.insertAdjacentHTML('beforeend', '<div class="muted small autoplace">Filled in from the address.</div>'); }
+      else {
+        if (el.dataset.auto === '1') { el.value = ''; el.dataset.auto = ''; }
+        if (f.suggestion) {
+          box.insertAdjacentHTML('beforeend', `<div class="ask autoplace"><i>?</i><div>${esc(f.reason)} Suggested: <b>${esc(f.suggestion)}</b> <button type="button" class="tiny">Use this</button></div></div>`);
+          $('.autoplace button', box).onclick = () => { el.value = f.suggestion; el.dataset.manual = '1'; $$('.autoplace', box).forEach((x) => x.remove()); form.dataset.dirty = '1'; };
+        }
+      }
+    }
+  });
   const dobEl = $('#f_dob'), ageEl = $('#f_age');
   dobEl.addEventListener('input', () => {
     const iso = parseDobInput(dobEl.value);
