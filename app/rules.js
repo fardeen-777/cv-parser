@@ -2,6 +2,7 @@
    It never guesses: uncertain values are returned as suggestions with a reason, and the field stays empty. */
 (function (root) {
   'use strict';
+  const PLACES = (typeof module !== 'undefined' && module.exports) ? require('./places.js') : root.CVPlaces;
 
   const YEAR = '(?:19[4-9]\\d|20[0-4]\\d)';
   const MON = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?';
@@ -31,7 +32,9 @@
   const EXP_HEADINGS = set('work experience|experience|experiences|professional experience|professional experiences|employment history|employment record|employment|work history|career history|job experience|job experiences|job history|working experience|working experiences|relevant experience|relevant work experience|professional background|employment details|work experiences|organizational experience|organisational experience|experience details|professional work experience|career experience|job details|employment experience|professional career|work and experience|experience summary');
   const EDU_HEADINGS = set('education|educational qualification|educational qualifications|academic qualification|academic qualifications|academic background|academic record|academic records|academic profile|educational background|academic information|educational information|qualifications|qualification|academic details|education details|education background|academic|academics|academic achievement|academic achievements|educational details|education qualification|education qualifications|academic career|educational career|academic qualification summary|summary of educational qualification|summary of educational qualifications|summary of education|educational qualification summary|summary of academic qualification|educational achievements|education and qualifications|academic history');
   const SKILL_HEADINGS = set('skills|technical skills|computer skills|computer skill|key skills|core competencies|it skills|skill|computer literacy|computer knowledge|computer proficiency|software skills|professional skills|soft skills|skills and expertise|areas of expertise|expertise|competencies|skill set|skillset|skills summary|special skills|other skills|technical expertise|software knowledge|computer and technical skills|technical and computer skills');
-  const OTHER_HEADINGS = set('training|trainings|training summary|professional training|trainings attended|training and workshops|certifications|certification|certificates|professional certification|professional certification summary|languages|language|language proficiency|language skills|references|reference|referees|referee|personal details|personal information|personal data|personal profile|personal info|declaration|career objective|objective|objectives|career summary|summary|profile|professional summary|about me|interests|hobbies|hobby|extra curricular activities|extracurricular activities|co curricular activities|achievements|awards|honors and awards|projects|publications|contact|contact information|contact details|specialization|special qualification|career and application information|career object|volunteer experience|volunteering|memberships|membership|activities|strengths|research|thesis|seminar|workshops|application information|other information|additional information|signature');
+  const TRAINING_HEADINGS = set('training|trainings|training summary|professional training|professional trainings|trainings attended|training attended|training and workshops|training and workshop|trainings and workshops|training and seminars|training and seminar|trainings and seminars|training details|training information|training and certification|training and certifications|trainings and certifications|training courses|training received|trainings received|relevant training|relevant trainings|professional training and certification|workshops and trainings|training programs|training programmes|training program|training experience|short courses|courses and training|courses and trainings|professional development|workshops|workshop');
+  const TRAIN_ORG_RE = /\b(?:department|directorate|cent(?:re|er)|academy|institute|foundation|ministry|bureau|council|society|trust|organi[sz]ation|ngo|ltd|limited|university|college|school|polytechnic|brac|bard|bpatc|unicef|undp|usaid|giz|jica|world\s+bank|ilo|who|ttc|pksf|bteb|dyd|daily\s+star|ministry|division|association|network|project)\b/i;
+  const OTHER_HEADINGS = set('certifications|certification|certificates|professional certification|professional certification summary|languages|language|language proficiency|language skills|references|reference|referees|referee|personal details|personal information|personal data|personal profile|personal info|declaration|career objective|objective|objectives|career summary|summary|profile|professional summary|about me|interests|hobbies|hobby|extra curricular activities|extracurricular activities|co curricular activities|achievements|awards|honors and awards|projects|publications|contact|contact information|contact details|specialization|special qualification|career and application information|career object|volunteer experience|volunteering|memberships|membership|activities|strengths|research|thesis|seminar|workshops|application information|other information|additional information|signature');
   const TITLE_KW = set('officer|manager|executive|assistant|associate|engineer|coordinator|co-ordinator|intern|internee|internship|director|analyst|teacher|lecturer|professor|accountant|supervisor|developer|consultant|specialist|head|lead|trainee|organizer|organiser|facilitator|worker|representative|clerk|secretary|administrator|designer|programmer|technician|operator|agent|advisor|adviser|researcher|volunteer|nurse|doctor|president|chairman|ceo|cfo|coo|cto|founder|instructor|trainer|auditor|investigator|enumerator|surveyor|cashier|controller|inspector|editor|writer|reporter|apprentice|deputy|principal|chief|in-charge|incharge|mobilizer|mobiliser|promoter|counselor|counsellor|physician|pharmacist|fellow|tutor|attendant|driver|guard|receptionist|storekeeper|planner|strategist|architect|scientist|economist|statistician|monitor|evaluator|paralegal|lawyer|advocate|partner|owner');
   const ORG_KW = set('ltd|limited|inc|llc|plc|corporation|corp|company|co|bank|ngo|foundation|trust|society|association|organization|organisation|group|industries|industry|international|university|college|school|institute|hospital|clinic|ministry|directorate|agency|authority|council|commission|unicef|undp|brac|unhcr|wfp|who|usaid|padakhep|asa|grameen|pvt|enterprise|enterprises|solutions|technologies|technology|systems|consultancy|consultants|consulting|services|centre|center|kendra|sangstha|sangsthan|samity|samiti|unnayan|sangha|network|alliance|holdings|garments|textile|textiles|mills|pharmaceuticals|pharma|telecom|media|newspaper|academy|madrasa|madrasah|government|govt|mission|embassy|federation|cooperative|bureau|board|sheba|seba|kallyan|shongstha|sangathan|lab|labs|studio|agro|foods|power|energy|motors|electronics|software|it|unilever|nestle|save|vision|oxfam|care|plan|practical|action|caritas|icddr,b|icddrb|pksf|bracu');
   const LOCATION_WORDS = set("dhaka|chittagong|chattogram|khulna|rajshahi|sylhet|barisal|barishal|rangpur|mymensingh|comilla|cumilla|gazipur|narayanganj|bangladesh|bogra|bogura|jessore|jashore|cox's|bazar|noakhali|tangail|faridpur|dinajpur|pabna|kushtia|india|nepal|pakistan|uk|usa|location|company|head|office|branch|mirpur|uttara|dhanmondi|gulshan|banani|mohammadpur|savar|feni|brahmanbaria|kishoreganj|netrokona|jamalpur|sherpur|manikganj|munshiganj|narsingdi|madaripur|gopalganj|shariatpur|rajbari|chandpur|lakshmipur|bhola|patuakhali|pirojpur|jhalokathi|barguna|satkhira|bagerhat|narail|magura|jhenaidah|chuadanga|meherpur|sirajganj|natore|naogaon|chapainawabganj|joypurhat|gaibandha|kurigram|lalmonirhat|nilphamari|thakurgaon|panchagarh|habiganj|moulvibazar|sunamganj|rangamati|bandarban|khagrachari|district|upazila|city");
@@ -99,6 +102,7 @@
       if (EXP_HEADINGS.has(key)) return ['experience', rest];
       if (EDU_HEADINGS.has(key)) return ['education', rest];
       if (SKILL_HEADINGS.has(key)) return ['skills', rest];
+      if (TRAINING_HEADINGS.has(key)) return ['training', rest];
       if (OTHER_HEADINGS.has(key)) return ['other', rest];
     }
     return [null, null];
@@ -106,7 +110,7 @@
   // "Area of Expertise:" followed by the value "Education" is a value, not the Education heading.
   const VALUE_LABEL_RE = /^\s*(?:area\s+of\s+expertise|expertise|responsibilit\w*|duties|department|dept|subject|major|concentration|specialization|specialisation|field\s+of\s+study|interest\w*|designation|position|company\s+business|business|function|job\s+area|category)\s*[:;\-]\s*$/i;
   function splitSections(lines) {
-    const sections = { header: [], experience: [], education: [], skills: [], other: [] };
+    const sections = { header: [], experience: [], education: [], skills: [], training: [], other: [] };
     const found = new Set();
     let cur = 'header', prev = '';
     for (const line of lines) {
@@ -432,9 +436,10 @@
       if (other.length) return { value: '', suggestion: other[0], reason: "The only email found is in the References section or next to a referee, supervisor or family member. It may not be the candidate's own." };
       return { value: '' };
     }
-    const bad = found.filter((e) => /\.(corn|con|cm|comm|co)$/.test(e) && !/\.(co\.uk|co\.in|co\.bd)$/.test(e));
-    if (bad.length) return { value: '', suggestion: found.join(', '), reason: "The email ending looks misread (for example '.corn' instead of '.com'). Please correct it." };
-    return { value: found.join(', ') };
+    // The first email in the CV (normally at the top) is the candidate's; later ones belong to referees, employers or institutions.
+    const first = found[0];
+    if (/\.(corn|con|cm|comm|co)$/.test(first) && !/\.(co\.uk|co\.in|co\.bd)$/.test(first)) return { value: '', suggestion: first, reason: "The email ending looks misread (for example '.corn' instead of '.com'). Please correct it." };
+    return { value: first };
   }
   function mobiles(lines) {
     const found = [];
@@ -530,6 +535,76 @@
     }
     return { value: '' };
   }
+  // The address field, plus the permanent address text (for district/upazila) and what kind it is.
+  function extractAddressAll(lines) {
+    const f = extractAddress(lines);
+    const v = f.value || f.suggestion || '';
+    if (!v) return [f, '', null];
+    const m = v.match(/Permanent:\s*(.*)$/);
+    if (m) return [f, m[1], 'permanent'];
+    let kind = 'plain';
+    const joined = lines.join('\n');
+    if (/^\W*(?:\d{1,2}[.)]\s*)?(?:permanent|home)\s+address/im.test(joined)) kind = 'permanent';
+    else if (/^\W*(?:\d{1,2}[.)]\s*)?(?:present|current|mailing|contact|correspondence|postal)\s+address/im.test(joined)) kind = 'present';
+    if (!f.value) kind = kind === 'present' ? 'present' : 'unsure';
+    return [f, v, kind];
+  }
+  // National ID number, only when it is labelled. Valid NIDs have 10, 13 or 17 digits.
+  function extractNid(lines) {
+    const rx = /(?<![A-Za-z])(?:nid|n\.\s?i\.\s?d\.?|national\s+id(?:entity)?(?:\s+card)?|smart\s+card|national\s+identity\s+card|voter\s+id)\s*(?:no\.?|number|num|#)?\s*[:;：.\-–=]?\s*((?:\d[\s\-]?){8,20})/i;
+    for (const line of lines) {
+      const m = line.match(rx);
+      if (!m) continue;
+      const d = m[1].replace(/\D/g, '');
+      if ([10, 13, 17].includes(d.length)) return { value: d };
+      if (d.length >= 9 && d.length <= 18) return { value: '', suggestion: d, reason: `This NID number has ${d.length} digits. Bangladesh NIDs have 10, 13 or 17. Please check.` };
+    }
+    return { value: '' };
+  }
+  // ---- months: '2 yrs 4 mos', job length, total length with overlaps counted once, age
+  function ymText(months, approx) {
+    if (months == null) return '';
+    const n = Math.max(0, Math.trunc(months)), y = Math.floor(n / 12), m = n % 12;
+    const bits = [];
+    if (y) bits.push(`${y} yr` + (y !== 1 ? 's' : ''));
+    if (m || !y) bits.push(`${m} mo` + (m !== 1 ? 's' : ''));
+    return (approx ? 'about ' : '') + bits.join(' ');
+  }
+  function ym(tok, end) {
+    const t = (tok || '').trim();
+    if (!t) return null;
+    if (new RegExp(`^${PRESENT}$`, 'i').test(t) || t.toLowerCase() === 'present') { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, true]; }
+    const m = t.match(new RegExp(MON, 'i')), y = t.match(YEAR_RE);
+    if (m && y) return [+y[1], monthFromWord(m[0]), true];
+    if (y) return [+y[1], end ? 12 : 1, false];
+    return null;
+  }
+  function jobMonths(start, end) {
+    const a = ym(start), b = ym(end, true);
+    if (!a || !b) return [null, false];
+    const n = (b[0] - a[0]) * 12 + (b[1] - a[1]) + 1;
+    if (n <= 0 || n > 600) return [null, false];
+    return [n, a[2] && b[2]];
+  }
+  function totalMonths(jobs) {
+    const months = new Set(); let exact = true, any = false;
+    for (const e of jobs || []) {
+      const [n, ex] = jobMonths(e.start, e.end);
+      if (!n) continue;
+      any = true; exact = exact && ex;
+      const a = ym(e.start), i = a[0] * 12 + a[1] - 1;
+      for (let k = 0; k < n; k++) months.add(i + k);
+    }
+    return any ? [months.size, exact] : [null, false];
+  }
+  function ageYm(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    if (!m) return '';
+    const t = new Date();
+    const months = (t.getFullYear() - +m[1]) * 12 + (t.getMonth() + 1 - +m[2]) - (t.getDate() < +m[3] ? 1 : 0);
+    return months >= 0 ? ymText(months) : '';
+  }
+
   function extractAddress(lines) {
     const addrKw = /(road|rd\b|house|holding|village|vill|post|p\.?o\b|upazila|thana|district|dist\b|sector|block|lane|street|avenue|flat|apt|union|ward|para|bazar|\d{4}\b|,)/i;
     function grab(labelRx) {
@@ -636,6 +711,97 @@
       if (m && +m[1] >= 14 && +m[1] <= 80) age = { value: m[1] };
     }
     return [dob, age];
+  }
+
+  // ---------------------------------------------------------------- training
+  // Trainings: title, institute, start/end (or year), duration and topic. Three layouts are read:
+  // labelled blocks ('Training Title: ...'), a table with a header row, and one training per line.
+  function extractTraining(linesIn) {
+    const lines = linesIn.filter((l) => l.trim());
+    if (!lines.length) return [];
+    const blank = () => ({ title: '', topic: '', institute: '', start: '', end: '', duration: '', review: {} });
+    const LAB = [['title', "(?:training\\s+title|title\\s+of\\s+(?:the\\s+)?training|name\\s+of\\s+(?:the\\s+)?training|training\\s+name|course\\s+(?:title|name)|training|title|course|name)"],
+      ['topic', '(?:topics?(?:\\s+covered)?|subject|content|area|focus)'],
+      ['institute', '(?:institut(?:e|ion)|organi[sz](?:ed|ing)\\s+by|organi[sz](?:er|ation)|conducted\\s+by|provided\\s+by|offered\\s+by|trainer|training\\s+(?:institute|center|centre|provider)|venue|place|location|center|centre|academy)'],
+      ['duration', '(?:duration|length|total\\s+hours?)'],
+      ['when', '(?:year|date|dates|period|time|session|timeline|from)']];
+    const labRx = LAB.map(([k, rx]) => [k, new RegExp(`^\\s*(?:[•\\-*]\\s*)?${NUM_PREFIX}${rx}\\s*[:;：=]\\s*(.+)$`, 'i')]);
+    const durRx = /\(?\b(\d{1,3}(?:\.\d)?\s*(?:-|to)?\s*\d{0,3}\s*(?:days?|weeks?|months?|years?|yrs?|hours?|hrs?))\b\)?/i;
+    function setWhen(e, text) {
+      let m = text.match(RANGE_RE);
+      if (m) { e.start = normPeriodToken(m.groups.start); e.end = normPeriodToken(m.groups.end); return text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length); }
+      m = text.match(new RegExp(`(?:${DTOK})`, 'i')) || text.match(YEAR_RE);
+      if (m) { e.start = normPeriodToken(m[0]); return text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length); }
+      return text;
+    }
+    // 1) labelled blocks
+    const labelled = lines.filter((l) => labRx.slice(0, 3).some(([, rx]) => rx.test(l))).length;
+    if (labelled >= 2) {
+      const out = []; let e = blank();
+      for (const l of lines) {
+        const hit = labRx.find(([, rx]) => rx.test(l));
+        if (!hit) { if (e.title && !e.topic && l.split(/\s+/).length <= 25) e.topic = cleanFragment(l); continue; }
+        const [k, rx] = hit;
+        const v = cleanFragment(l.match(rx)[1]);
+        if (k === 'title' && e.title) { out.push(e); e = blank(); }
+        if (k === 'when') setWhen(e, v);
+        else if (k === 'duration') e.duration = v;
+        else if (!e[k]) e[k] = v;
+      }
+      out.push(e);
+      return out.filter((x) => x.title || x.institute);
+    }
+    // 2) a table: header row naming the columns
+    const COLS = [['title', 'training\\s+title|title|training|course|name'], ['topic', 'topics?|subject|content'],
+      ['institute', 'institut(?:e|ion)|organi[sz]\\w*|conducted\\s+by|provider|venue'], ['country', 'country'],
+      ['location', 'location|place'], ['when', 'year|date|period|session'], ['duration', 'duration|length']];
+    const cellsOf = (l) => l.split(/\s{2,}|\t|\|/).map((c) => c.trim()).filter(Boolean);
+    for (let hi = 0; hi < Math.min(3, lines.length); hi++) {
+      const cells = cellsOf(lines[hi]);
+      const kinds = cells.map((c) => { const f = COLS.find(([, rx]) => new RegExp(`^(?:${rx})(?:\\s+\\w+)?$`, 'i').test(c)); return f ? f[0] : null; });
+      if (cells.length >= 3 && kinds.filter(Boolean).length >= 3) {
+        const out = [];
+        for (const row of lines.slice(hi + 1)) {
+          const rc = cellsOf(row);
+          if (rc.length !== kinds.length) {
+            if (out.length && rc.length === 1 && !BULLET_RE.test(row)) { const last = out[out.length - 1]; last.review.title = review(last.title + ' ' + rc[0], 'This line may continue the training above. Please check.'); }
+            continue;
+          }
+          const e = blank();
+          kinds.forEach((k, i) => { if (k === 'when') setWhen(e, rc[i]); else if (['title', 'topic', 'institute', 'duration'].includes(k)) e[k] = cleanFragment(rc[i]); });
+          out.push(e);
+        }
+        if (out.length) return out;
+      }
+    }
+    // 3) one training per line (bullets, or each line)
+    const items = [], bulleted = BULLET_RE.test(lines[0]);
+    for (const l of lines) {
+      if (items.length && bulleted && !BULLET_RE.test(l) && !RANGE_RE.test(l) && !YEAR_RE.test(l)) items[items.length - 1] += ' ' + l.trim();
+      else items.push(l.trim());
+    }
+    const out = [];
+    for (const raw of items) {
+      let text = raw.replace(BULLET_RE, '').trim();
+      if (text.length < 4) continue;
+      const e = blank();
+      text = setWhen(e, text);
+      let m = text.match(durRx);
+      if (m) { e.duration = norm(m[1]); text = text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length); }
+      m = text.match(/\b(?:from|by|at|organi[sz]ed\s+by|conducted\s+by|offered\s+by|under)\s+(.+)$/i);
+      if (m) { e.institute = cleanFragment(m[1].split(/\s*[,;]\s*(?=\d)/)[0]); text = text.slice(0, m.index); }
+      const parts = text.split(/\s*[,;|]\s*|\s+[-–]\s+/).map(cleanFragment).filter(Boolean);
+      if (!e.institute) {
+        const inst = parts.slice(1).filter((p) => INST_KW.test(p) || TRAIN_ORG_RE.test(p) || kwHits(p, ORG_KW));
+        if (inst.length) { e.institute = inst[0]; parts.splice(parts.indexOf(inst[0]), 1); }
+      }
+      if (!parts.length) continue;
+      e.title = parts[0];
+      m = e.title.match(/\b(?:training|course|workshop|seminar)\s+on\s+(.+)$/i);
+      if (m) e.topic = m[1].trim();
+      out.push(e);
+    }
+    return out;
   }
 
   // ---------------------------------------------------------------- experience
@@ -833,11 +999,27 @@
     F.email = extractEmail(own.join('\n'), refs.join('\n'));
     F.phone = extractPhone(own, refs, context.method === 'ocr' || context.method === 'mixed');
     F.name = extractName(lines, nonempty, F.email);
-    F.address = extractAddress(lines);
+    let permSrc, permKind;
+    [F.address, permSrc, permKind] = extractAddressAll(lines);
+    F.nid = extractNid(lines);
     [F.dob, F.age] = extractDobAge(lines);
     F.father = extractFather(lines);
     F.skills = { value: found.has('skills') ? extractSkills(sections.skills) : [] };
-    const res = { fields: F, experience: [], education: [], sectionReview: {}, notes: [] };
+    // District and thana/upazila of the permanent address
+    const place = permSrc ? PLACES.findPlace(permSrc) : { district: { value: '' }, upazila: { value: '' } };
+    if (permKind === 'present' || permKind === 'unsure') {
+      for (const k of Object.keys(place)) {
+        const v = place[k].value || place[k].suggestion;
+        if (v) place[k] = { value: '', suggestion: v, reason: permKind === 'present' ? 'Only a present address was found, not a permanent one. This is from the present address.' : 'Taken from an address that still needs your confirmation.' };
+      }
+    }
+    F.district = place.district; F.upazila = place.upazila;
+    const res = { fields: F, experience: [], education: [], training: [], sectionReview: {}, notes: [] };
+    if (found.has('training')) {
+      res.training = extractTraining(sections.training);
+      const body = sections.training.filter((l) => l.trim()).join('\n').trim();
+      if (!res.training.length && body) res.sectionReview.training = review(body.slice(0, 2000), 'A training section was found but the trainings could not be read automatically. Please enter them by hand.');
+    }
     if (found.has('experience')) {
       res.experience = extractExperience(sections.experience);
       const body = sections.experience.filter((l) => l.trim()).join('\n').trim();
@@ -880,6 +1062,6 @@
     return res;
   }
 
-  const api = { extract, parseDob, normPeriodToken };
+  const api = { extract, parseDob, normPeriodToken, ymText, jobMonths, totalMonths, ageYm };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CVRules = api;
 })(typeof self !== 'undefined' ? self : this);

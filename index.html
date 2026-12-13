@@ -76,12 +76,14 @@ details{margin:12px 0}summary{cursor:pointer;color:var(--link)}
 .page td,.page th{border-color:#e1e6ec;color:#18202b;padding:4px 6px 4px 0}.page th{color:#5b6470;font-weight:400;text-transform:none;font-size:12px;letter-spacing:0}
 .page .job{display:flex;justify-content:space-between;gap:16px;padding:4px 0}.page .when{color:#5b6470;white-space:nowrap;font-size:13px}.page .mut{color:#5b6470}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--muted);font-size:12px}.stack td:empty{display:none}.page{padding:24px}}
+.g3{display:grid;grid-template-columns:1.4fr 1.2fr 1.4fr;gap:6px}@media(max-width:700px){.g3{grid-template-columns:1fr}}
+.navbtns{display:inline-flex;align-items:center;gap:6px;margin-right:8px}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
 <header class="top">
-  <b>CV Parser</b><span style="opacity:.7;font-size:12px">offline copy · records stay in this browser</span>
+  <b>CV Parser</b><span style="opacity:.7;font-size:12px">records stay in this browser</span>
   <nav id="nav">
     <a href="#dashboard" data-v="dashboard">Dashboard</a>
     <a href="#review" data-v="review">Needs review<span class="count hidden" id="qcount"></span></a>
@@ -93,6 +95,7 @@ details{margin:12px 0}summary{cursor:pointer;color:var(--link)}
 <main id="view"><p class="muted">Loading the CV parser…</p></main>
 <div id="modal"></div>
 <script src="app/local-store.js"></script>
+<script src="app/places.js"></script>
 <script src="app/rules.js"></script>
 <script src="app/layout.js"></script>
 <script src="app/imgprep.js"></script>
