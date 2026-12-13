@@ -874,10 +874,20 @@ async function mountPdfPreviews(root) {
         const page = await pdf.getPage(n);
         const vp0 = page.getViewport({ scale: 1 });
         const vp = page.getViewport({ scale: width / vp0.width });
+        const wrapEl = document.createElement('div'); wrapEl.className = 'pdfpage';
         const c = document.createElement('canvas'); c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
         c.style.cssText = 'width:100%;display:block;border-bottom:1px solid #ddd';
-        el.appendChild(c);
+        wrapEl.appendChild(c); el.appendChild(wrapEl);
         await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+        // Invisible text on top of the picture, so text can be selected and copied (text PDFs only).
+        try {
+          const cssScale = c.clientWidth / vp0.width;
+          const tl = document.createElement('div'); tl.className = 'textLayer';
+          tl.style.setProperty('--scale-factor', cssScale);
+          wrapEl.appendChild(tl);
+          const task = pdfLib().renderTextLayer({ textContentSource: page.streamTextContent(), container: tl, viewport: page.getViewport({ scale: cssScale }) });
+          await task.promise;
+        } catch (_) {}
       }
       if (pdf.numPages > 10) el.insertAdjacentHTML('beforeend', `<p class="muted" style="padding:10px">Showing the first 10 of ${pdf.numPages} pages.</p>`);
     } catch (_) { el.innerHTML = '<p class="muted" style="padding:10px">The preview could not be shown for this PDF.</p>'; }
@@ -920,7 +930,7 @@ function viewCv(main, id) {
     <div class="savebar"><button class="primary" type="submit" data-next="0">Save</button>${nextId ? '<button type="submit" data-next="2">Save and go to next CV</button>' : ''}<button type="submit" data-next="1">Save and go to next record needing review</button></div>
   </form>
   <aside class="card preview"><h2>Original file</h2>${previewHtml(d)}
-    <details><summary>Text the app read from this file</summary><pre class="raw">${esc(d.rawText || '(none)')}</pre></details>
+    <details ${d.method && d.method !== 'text' ? 'open' : ''}><summary>Text the app read from this file${d.method && d.method !== 'text' ? ' (scans can\'t be selected above: copy from here)' : ''}</summary><pre class="raw" style="user-select:text">${esc(d.rawText || '(none)')}</pre></details>
     ${canReread(d) ? '<button class="tiny" id="rr">Read file again</button>' : ''}</aside>
   </div>`;
   const form = $('#cvForm');
