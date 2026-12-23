@@ -1016,10 +1016,18 @@ function aiTargets(c, qs, miss) {
 }
 async function mountAiCheck(d, c, qs, miss, form, rows) {
   const box = $('#aiBox');
-  if (!box || !window.CVAI || !d.rawText) return;
+  if (!box || !window.CVAI) return;
+  const off = (why) => { box.innerHTML = `<div class="banner ai"><b>AI check</b> · not available here. <span class="small">${why}</span></div>`; };
+  if (!d.rawText) { off('No text was kept for this file. Press "Read file again" on the right, then the AI buttons will appear.'); return; }
   const targets = aiTargets(c, qs, miss);
-  if (!(await CVAI.supported())) return; // no WebGPU on this computer: no button, nothing else changes
+  const ok = await CVAI.supported();
   if (!box.isConnected) return;
+  if (!ok) {
+    off(CVAI.whyNot() === 'browser'
+      ? 'This browser cannot run the AI (it has no WebGPU). Open this page in the latest Google Chrome or Microsoft Edge on Windows.'
+      : 'The browser could not use this computer\'s graphics chip for the AI. Update Chrome or Edge, and the graphics driver (Windows Update), then reload. You can check it at edge://gpu or chrome://gpu: "WebGPU" should say "Hardware accelerated".');
+    return;
+  }
   const auto = localStorage.getItem('cvAiAuto') === '1';
   box.innerHTML = `<div class="banner ai"><b>AI check</b> · ${targets.length ? `${targets.length} unsure or missing field(s) on this record. <button type="button" class="tiny" id="aiGo">Ask AI about them</button>` : 'No unsure fields on this record.'}
     <button type="button" class="tiny" id="aiWholeGo" title="For CVs with an unusual layout. The AI reads everything and fills in the boxes below. Slower.">Run AI on whole CV</button>

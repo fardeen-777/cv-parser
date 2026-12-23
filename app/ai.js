@@ -13,11 +13,11 @@
     if (gpuInfo) return gpuInfo.ok;
     gpuInfo = { ok: false, f16: false };
     try {
-      if (!('gpu' in navigator)) return false;
+      if (!('gpu' in navigator)) { gpuInfo.why = 'browser'; return false; }
       const ad = await navigator.gpu.requestAdapter();
-      if (!ad) return false;
+      if (!ad) { gpuInfo.why = 'adapter'; return false; }
       gpuInfo = { ok: true, f16: ad.features && ad.features.has('shader-f16') };
-    } catch (_) { /* no WebGPU */ }
+    } catch (_) { gpuInfo.why = 'adapter'; }
     return gpuInfo.ok;
   }
 
@@ -167,5 +167,5 @@
     return res;
   }
 
-  root.CVAI = { supported, load, ask, readWhole, snippet, grounded, isLoaded: () => !!enginePromise };
+  root.CVAI = { whyNot: () => (gpuInfo && gpuInfo.why) || '', supported, load, ask, readWhole, snippet, grounded, isLoaded: () => !!enginePromise };
 })(typeof self !== 'undefined' ? self : this);
