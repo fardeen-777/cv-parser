@@ -40,3 +40,6 @@ On a record with yellow or missing fields, press "Ask AI about them".
 - It is asked only about the unsure or missing fields, and only sees the lines of the CV around them.
 - Its answers appear in purple marked "AI". Press "Use this" to accept one, then Save.
   An answer that is not written in the CV is thrown away.
+- For a CV with a very unusual layout, press "Run AI on whole CV". The AI reads everything
+  (slower, about a minute or two) and shows its full reading. Press "Use this" for each field
+  that is right, or "Use this list" to replace the jobs or education, then Save.

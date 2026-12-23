@@ -115,5 +115,57 @@
     return v;
   }
 
-  root.CVAI = { supported, load, ask, snippet, grounded, isLoaded: () => !!enginePromise };
+
+  // ---------------------------------------------------------------- whole CV (for odd layouts)
+  // The CV is read in parts that fit the model's memory. Every value must be written in that part of the CV.
+  const WHOLE_PROMPT = 'You read the text of a CV (resume), which may be jumbled because of its layout, and pull out the candidate\'s details. ' +
+    'Copy every value exactly as it is written in the text. Never invent anything: leave a value "" or a list [] if it is not in the text. ' +
+    'Ignore referees/references: their names, emails and phone numbers are not the candidate\'s. Reply only with JSON in this shape: ' +
+    '{"name":"","father":"","email":"","phone":"","dob":"","address":"","experience":[{"organisation":"","position":"","start":"","end":""}],"education":[{"degree":"","institution":"","result":"","year":""}]}';
+  function chunks(text, max) {
+    const out = []; let cur = '';
+    for (const l of (text || '').split('\n')) {
+      if (cur && cur.length + l.length + 1 > max) { out.push(cur); cur = ''; }
+      cur += (cur ? '\n' : '') + l.slice(0, max);
+    }
+    if (cur.trim()) out.push(cur);
+    return out;
+  }
+  const str = (v) => (typeof v === 'string' ? v : v == null ? '' : String(v)).replace(/\s+/g, ' ').trim();
+  const PRESENT_RE = /^(present|current|continuing|till date|to date|now|ongoing|running)$/i;
+  async function readWhole(engine, text, progress) {
+    const parts = chunks(text, 4500);
+    const res = { name: '', father: '', email: '', phone: '', dob: '', address: '', experience: [], education: [] };
+    const seen = new Set();
+    for (let k = 0; k < parts.length; k++) {
+      progress && progress(k + 1, parts.length);
+      const part = parts[k];
+      const r = await engine.chat.completions.create({
+        messages: [{ role: 'system', content: WHOLE_PROMPT }, { role: 'user', content: `CV text${parts.length > 1 ? ` (part ${k + 1} of ${parts.length})` : ''}:\n"""\n${part}\n"""` }],
+        temperature: 0, max_tokens: 1200, response_format: { type: 'json_object' },
+      });
+      let j;
+      try { j = JSON.parse(r.choices[0].message.content); } catch (_) { continue; }
+      const ok = (v) => { v = str(v).replace(/^["'\s]+|["'\s.,;:]+$/g, ''); return v && grounded(v, part) ? v : ''; };
+      for (const f of ['name', 'father', 'address', 'dob']) if (!res[f]) res[f] = ok(j[f]);
+      if (!res.email) { const v = ok(j.email); if (/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(v)) res.email = v; }
+      if (!res.phone) { const v = ok(j.phone); if (v.replace(/\D/g, '').length >= 10) res.phone = v; }
+      const when = (v) => { v = str(v); return PRESENT_RE.test(v) ? 'Present' : ok(v); };
+      for (const e of Array.isArray(j.experience) ? j.experience : []) {
+        const x = { organisation: ok(e && e.organisation), position: ok(e && e.position), start: when(e && e.start), end: when(e && e.end) };
+        if (!x.organisation && !x.position) continue;
+        const key = 'e' + squash(x.organisation + x.position + x.start);
+        if (!seen.has(key)) { seen.add(key); res.experience.push(x); }
+      }
+      for (const e of Array.isArray(j.education) ? j.education : []) {
+        const x = { degree: ok(e && e.degree), institution: ok(e && e.institution), result: ok(e && e.result), end: ok(e && e.year) };
+        if (!x.degree && !x.institution) continue;
+        const key = 'd' + squash(x.degree + x.institution + x.end);
+        if (!seen.has(key)) { seen.add(key); res.education.push(x); }
+      }
+    }
+    return res;
+  }
+
+  root.CVAI = { supported, load, ask, readWhole, snippet, grounded, isLoaded: () => !!enginePromise };
 })(typeof self !== 'undefined' ? self : this);
