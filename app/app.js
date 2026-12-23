@@ -914,6 +914,7 @@ function viewCv(main, id) {
   <div class="head"><div><h1>${esc(c.name || '(no name yet)')}</h1><p class="muted" style="margin:0">${badge(d.status)} · Batch <a href="#batch-${esc(d.batchId)}">${esc(b.name || '')}</a> · ${esc(d.fileName)} · read by ${esc(methodLabel(d))}</p></div>
   <div class="actions"><span class="navbtns"><button type="button" id="navPrev" ${prevId ? '' : 'disabled'} title="Previous CV (Alt+Left)">&larr; Previous</button><span class="muted small">${pos + 1} of ${navList.length}</span><button type="button" id="navNext" ${nextId ? '' : 'disabled'} title="Next CV (Alt+Right)">Next &rarr;</button></span><a class="btn" href="#profile-${esc(id)}">View profile</a><button id="pPdf">Download profile PDF</button></div></div>
   ${qs.size ? `<div class="banner q">This record has <b>${qs.size}</b> question(s) for you, shown in yellow. Check them against the original, then press Save. Anything left blank is recorded as missing.</div>` : ''}
+  <div id="aiBox"></div>
   ${(c.notes || []).map((n) => `<div class="banner">${esc(n)}</div>`).join('')}${d.error ? `<div class="banner">Could not read the file: ${esc(d.error)}</div>` : ''}
   <div class="split">
   <form class="card" id="cvForm" data-dirty="0">
@@ -975,6 +976,7 @@ function viewCv(main, id) {
   $('#pPdf').onclick = () => exportProfiles([d], (c.name || 'candidate') + '_profile');
   if ($('#rr')) $('#rr').onclick = () => reread(id);
   mountPdfPreviews(main);
+  mountAiCheck(d, c, qs, miss, form);
   let next = '0';
   $$('[data-next]').forEach((bt) => { bt.onclick = () => { next = bt.dataset.next; }; });
   form.onsubmit = async (e) => {
@@ -996,6 +998,64 @@ function viewCv(main, id) {
     if (next === '1') { const other = sortedCvs().find((x) => x.id !== id && x.cand && questions(x.cand).length); if (other) { location.hash = '#cv-' + other.id; return; } toast('No more records waiting for review.'); }
     render();
   };
+}
+// ---------------------------------------------------------------- optional AI check (record page)
+// Only the fields the rules flagged as unsure or left empty are sent to the AI, one short question each,
+// with just the lines of the CV around that field. Answers are offered as suggestions, never filled in.
+const AI_FIELDS = ['name', 'email', 'phone', 'father', 'dob', 'address'];
+function aiTargets(c, qs, miss) {
+  const t = [];
+  for (const k of AI_FIELDS) if (qs.has('top:' + k) || miss.includes(k)) t.push({ kind: k, field: k, el: () => document.getElementById('f_' + k), label: FIELDS[k] || k });
+  (c.experience || []).forEach((e, i) => {
+    for (const f of ['organisation', 'position']) if (!e[f]) t.push({ kind: 'job', field: f, row: e, el: () => { const r = $$('[data-exp]')[i]; return r && $(`[data-k="${f}"]`, r); }, label: `job ${i + 1} ${f}` });
+  });
+  (c.education || []).forEach((e, i) => {
+    for (const f of ['degree', 'institution']) if (!e[f]) t.push({ kind: 'edu', field: f, row: e, el: () => { const r = $$('[data-edu]')[i]; return r && $(`[data-k="${f}"]`, r); }, label: `education ${i + 1} ${f}` });
+  });
+  return t;
+}
+async function mountAiCheck(d, c, qs, miss, form) {
+  const box = $('#aiBox');
+  if (!box || !window.CVAI || !d.rawText) return;
+  const targets = aiTargets(c, qs, miss);
+  if (!targets.length) return;
+  if (!(await CVAI.supported())) return; // no WebGPU on this computer: no button, nothing else changes
+  if (!box.isConnected) return;
+  const auto = localStorage.getItem('cvAiAuto') === '1';
+  box.innerHTML = `<div class="banner ai"><b>AI check</b> · ${targets.length} unsure or missing field(s) on this record. <button type="button" class="tiny" id="aiGo">Ask AI about them</button>
+    <label class="chk small" style="display:inline-flex;margin-left:8px"><input type="checkbox" id="aiAuto" ${auto ? 'checked' : ''}> Do this automatically when I open a record</label>
+    <div class="muted small" id="aiMsg">Runs on this computer, free. The first time, it downloads the AI model once (about 1 GB). Its answers are only suggestions.</div></div>`;
+  $('#aiAuto').onchange = (e) => localStorage.setItem('cvAiAuto', e.target.checked ? '1' : '0');
+  const msg = (t) => { const m = $('#aiMsg'); if (m) m.textContent = t; };
+  const run = async () => {
+    const bt = $('#aiGo'); if (bt) bt.disabled = true;
+    let engine;
+    try {
+      msg(CVAI.isLoaded() ? 'Starting the AI…' : 'Loading the AI model. The first time this downloads about 1 GB; after that it starts in a few seconds.');
+      engine = await CVAI.load((text, p) => msg(`Loading the AI model: ${Math.round(p * 100)}%`));
+    } catch (e) { msg('The AI could not start on this computer: ' + (e && e.message ? e.message : e)); if (bt) bt.disabled = false; return; }
+    let found = 0;
+    for (let k = 0; k < targets.length; k++) {
+      if (!box.isConnected) return; // the user moved to another record
+      const t = targets[k];
+      msg(`Asking the AI (${k + 1} of ${targets.length}): ${t.label}…`);
+      let v = null;
+      try { v = await CVAI.ask(engine, t, d.rawText); } catch (_) { v = null; }
+      const el = t.el();
+      if (!v || !el || !box.isConnected) continue;
+      let fill = v;
+      if (t.kind === 'dob') { const p = CVRules.parseDob(v); if (!p || !p.iso) continue; fill = isoToDmy(p.iso); }
+      if (el.value.trim()) continue; // the admin already typed something
+      found++;
+      const field = el.closest('.field');
+      field.insertAdjacentHTML('beforeend', `<div class="ask aisug"><i>AI</i><div>AI suggestion: <b>${esc(fill)}</b> <button type="button" class="tiny">Use this</button> <span class="muted small">Check it against the original.</span></div></div>`);
+      const sug = field.lastElementChild;
+      $('button', sug).onclick = () => { el.value = fill; el.dispatchEvent(new Event('input', { bubbles: true })); field.classList.add('answered'); form.dataset.dirty = '1'; sug.hidden = true; el.focus(); };
+    }
+    msg(found ? `Done. The AI found ${found} of ${targets.length}. Its suggestions are marked "AI" below. Press "Use this" to accept one, then Save.` : 'Done. The AI could not find these in the CV either. Please fill them in from the original file.');
+  };
+  $('#aiGo').onclick = run;
+  if (auto) run();
 }
 function viewProfile(main, id) {
   const d = S.cvs.get(id);

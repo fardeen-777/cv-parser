@@ -1,0 +1,119 @@
+/* Optional AI check, run in the browser with WebLLM (no server, no API cost).
+   It is only asked about fields the rules flagged as unsure or missing, and only sees the few lines of the CV
+   around that field. Its answer is shown as a suggestion; nothing is filled in without the admin.
+   An answer that does not appear in the CV text is thrown away, so the AI can't invent a value. */
+(function (root) {
+  'use strict';
+  const MODEL_F16 = 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC';
+  const MODEL_F32 = 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC';
+  let enginePromise = null, gpuInfo = null;
+  const BASE = (document.currentScript && document.currentScript.src) || location.href;
+
+  async function supported() {
+    if (gpuInfo) return gpuInfo.ok;
+    gpuInfo = { ok: false, f16: false };
+    try {
+      if (!('gpu' in navigator)) return false;
+      const ad = await navigator.gpu.requestAdapter();
+      if (!ad) return false;
+      gpuInfo = { ok: true, f16: ad.features && ad.features.has('shader-f16') };
+    } catch (_) { /* no WebGPU */ }
+    return gpuInfo.ok;
+  }
+
+  function load(progress) {
+    if (enginePromise) return enginePromise;
+    enginePromise = (async () => {
+      await supported();
+      const webllm = await import(new URL('vendor/web-llm.js', BASE).href);
+      const model = gpuInfo.f16 ? MODEL_F16 : MODEL_F32;
+      return webllm.CreateMLCEngine(model, { initProgressCallback: (r) => progress && progress(r.text || '', r.progress || 0) });
+    })();
+    enginePromise.catch(() => { enginePromise = null; });
+    return enginePromise;
+  }
+
+  // ---------------------------------------------------------------- pieces of the CV to show the AI
+  const linesOf = (text) => (text || '').split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  function around(lines, test, before, after, max) {
+    const keep = new Set();
+    lines.forEach((l, i) => { if (test(l)) for (let k = Math.max(0, i - before); k <= Math.min(lines.length - 1, i + after); k++) keep.add(k); });
+    return [...keep].sort((a, b) => a - b).slice(0, max || 14).map((k) => lines[k]).join('\n');
+  }
+  const yearOf = (s) => ((s || '').match(/(19|20)\d\d/) || [''])[0];
+  function snippet(text, t) {
+    const L = linesOf(text);
+    switch (t.kind) {
+      case 'name': return L.slice(0, 12).join('\n');
+      case 'email': return around(L, (l) => /@/.test(l), 0, 0, 8);
+      case 'phone': return around(L, (l) => (l.replace(/\D/g, '').length >= 10) || /phone|mobile|cell|contact|মোবাইল/i.test(l), 0, 0, 10);
+      case 'father': return around(L, (l) => /father|পিতা/i.test(l), 0, 1, 6);
+      case 'dob': return around(L, (l) => /birth|\bd\.?o\.?b\b|জন্ম/i.test(l), 0, 1, 6);
+      case 'address': return around(L, (l) => /address|vill|village|road|house|thana|upazila|district|post\s*office|p\.?o\.?\b|ঠিকানা|গ্রাম/i.test(l), 0, 2, 12);
+      case 'job': {
+        const keys = [t.row.position, t.row.organisation].filter((x) => x && x.length > 2).map((x) => x.toLowerCase());
+        const y = yearOf(t.row.start) || yearOf(t.row.end);
+        let s = keys.length ? around(L, (l) => keys.some((k) => l.toLowerCase().includes(k)), 1, 3, 8) : '';
+        if (!s && y) s = around(L, (l) => l.includes(y) && !/gpa|cgpa|ssc|hsc|passing/i.test(l), 3, 2, 10);
+        return s;
+      }
+      case 'edu': {
+        const keys = [t.row.degree, t.row.institution].filter((x) => x && x.length > 2).map((x) => x.toLowerCase());
+        const y = yearOf(t.row.end) || yearOf(t.row.start);
+        return around(L, (l) => keys.some((k) => l.toLowerCase().includes(k)) || (y && l.includes(y)), 2, 2, 10);
+      }
+    }
+    return '';
+  }
+
+  // ---------------------------------------------------------------- questions
+  const Q = {
+    name: 'What is the full name of the person this CV belongs to (the candidate, not a referee)?',
+    email: "What is the candidate's own email address? Not a referee's.",
+    phone: "What is the candidate's own mobile/phone number? Not a referee's.",
+    father: "What is the candidate's father's name?",
+    dob: "What is the candidate's date of birth, exactly as written?",
+    address: "What is the candidate's address? Prefer the permanent address if there is one.",
+  };
+  function question(t) {
+    if (t.kind === 'job') {
+      const d = [t.row.start, t.row.end].filter(Boolean).join(' to ');
+      return `This part of a CV describes one job${d ? ` (${d})` : ''}${t.row.position ? `, job title "${t.row.position}"` : ''}${t.row.organisation ? `, organisation "${t.row.organisation}"` : ''}. ` +
+        (t.field === 'organisation' ? 'What is the name of the organisation or company the person worked for? Not the job title, not a department, not a place.' : 'What was the job title / designation? Not the organisation name.');
+    }
+    if (t.kind === 'edu') return `This part of a CV lists education. For the entry${t.row.end ? ` from ${t.row.end}` : ''}${t.row.degree ? ` "${t.row.degree}"` : ''}${t.row.institution ? ` at "${t.row.institution}"` : ''}, ` +
+      (t.field === 'degree' ? 'what is the degree or exam name?' : 'what is the name of the school, college or university?');
+    return Q[t.kind];
+  }
+
+  const squash = (s) => (s || '').toLowerCase().replace(/[^a-z0-9@\u0980-\u09FF]+/g, '');
+  // The answer must be copied from the CV: every word of it must be found in the snippet.
+  function grounded(ans, snip) {
+    const a = squash(ans), s = squash(snip);
+    if (!a || a.length < 2) return false;
+    if (s.includes(a)) return true;
+    const words = ans.toLowerCase().split(/[^a-z0-9@\u0980-\u09FF]+/).filter((w) => w.length > 1);
+    return words.length > 0 && words.every((w) => s.includes(w));
+  }
+
+  async function ask(engine, t, text) {
+    const snip = snippet(text, t);
+    if (!snip.trim()) return null;
+    const msgs = [
+      { role: 'system', content: 'You read short pieces of CVs (resumes) and answer one question. Copy the answer exactly as it is written in the text. Reply only with JSON: {"value": "..."}. If the answer is not in the text, reply {"value": ""}.' },
+      { role: 'user', content: `CV text:\n"""\n${snip}\n"""\n\nQuestion: ${question(t)}` },
+    ];
+    const r = await engine.chat.completions.create({ messages: msgs, temperature: 0, max_tokens: 80, response_format: { type: 'json_object' } });
+    let v = '';
+    try { v = String(JSON.parse(r.choices[0].message.content).value || '').trim(); } catch (_) { return null; }
+    v = v.replace(/^["'\s]+|["'\s.,;:]+$/g, '');
+    if (!v || !grounded(v, snip)) return null;
+    if (t.kind === 'email' && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(v)) return null;
+    if (t.kind === 'phone' && v.replace(/\D/g, '').length < 10) return null;
+    if (t.row && t.field === 'organisation' && t.row.position && squash(v) === squash(t.row.position)) return null;
+    if (t.row && t.field === 'position' && t.row.organisation && squash(v) === squash(t.row.organisation)) return null;
+    return v;
+  }
+
+  root.CVAI = { supported, load, ask, snippet, grounded, isLoaded: () => !!enginePromise };
+})(typeof self !== 'undefined' ? self : this);

@@ -30,3 +30,13 @@ backup and the easiest way to share results with the team.
   suggestions for you to check, never filled in automatically.
 - Yellow fields mean the app was unsure. Check them against the original CV
   shown on the right, then press Save.
+
+## AI CHECK (OPTIONAL)
+On a record with yellow or missing fields, press "Ask AI about them".
+- The AI runs on your own computer, inside the browser. It is free and nothing is uploaded.
+- It needs Chrome or Edge with WebGPU. Check edge://gpu (or chrome://gpu): "WebGPU: Hardware accelerated".
+  If your computer can't run it, the button does not appear.
+- The first time, it downloads the AI model (about 1 GB). After that it starts in a few seconds.
+- It is asked only about the unsure or missing fields, and only sees the lines of the CV around them.
+- Its answers appear in purple marked "AI". Press "Use this" to accept one, then Save.
+  An answer that is not written in the CV is thrown away.
