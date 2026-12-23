@@ -976,7 +976,7 @@ function viewCv(main, id) {
   $('#pPdf').onclick = () => exportProfiles([d], (c.name || 'candidate') + '_profile');
   if ($('#rr')) $('#rr').onclick = () => reread(id);
   mountPdfPreviews(main);
-  mountAiCheck(d, c, qs, miss, form);
+  mountAiCheck(d, c, qs, miss, form, { expRow, eduRow });
   let next = '0';
   $$('[data-next]').forEach((bt) => { bt.onclick = () => { next = bt.dataset.next; }; });
   form.onsubmit = async (e) => {
@@ -1014,17 +1014,17 @@ function aiTargets(c, qs, miss) {
   });
   return t;
 }
-async function mountAiCheck(d, c, qs, miss, form) {
+async function mountAiCheck(d, c, qs, miss, form, rows) {
   const box = $('#aiBox');
   if (!box || !window.CVAI || !d.rawText) return;
   const targets = aiTargets(c, qs, miss);
-  if (!targets.length) return;
   if (!(await CVAI.supported())) return; // no WebGPU on this computer: no button, nothing else changes
   if (!box.isConnected) return;
   const auto = localStorage.getItem('cvAiAuto') === '1';
-  box.innerHTML = `<div class="banner ai"><b>AI check</b> · ${targets.length} unsure or missing field(s) on this record. <button type="button" class="tiny" id="aiGo">Ask AI about them</button>
-    <label class="chk small" style="display:inline-flex;margin-left:8px"><input type="checkbox" id="aiAuto" ${auto ? 'checked' : ''}> Do this automatically when I open a record</label>
-    <div class="muted small" id="aiMsg">Runs on this computer, free. The first time, it downloads the AI model once (about 1 GB). Its answers are only suggestions.</div></div>`;
+  box.innerHTML = `<div class="banner ai"><b>AI check</b> · ${targets.length ? `${targets.length} unsure or missing field(s) on this record. <button type="button" class="tiny" id="aiGo">Ask AI about them</button>` : 'No unsure fields on this record.'}
+    <button type="button" class="tiny" id="aiWholeGo" title="For CVs with an unusual layout. Slower: the AI reads everything.">Run AI on whole CV</button>
+    <label class="chk small" style="display:inline-flex;margin-left:8px"><input type="checkbox" id="aiAuto" ${auto ? 'checked' : ''}> Ask about unsure fields automatically when I open a record</label>
+    <div class="muted small" id="aiMsg">Runs on this computer, free. The first time, it downloads the AI model once (about 1 GB). Its answers are only suggestions.</div><div id="aiWhole"></div></div>`;
   $('#aiAuto').onchange = (e) => localStorage.setItem('cvAiAuto', e.target.checked ? '1' : '0');
   const msg = (t) => { const m = $('#aiMsg'); if (m) m.textContent = t; };
   const run = async () => {
@@ -1054,8 +1054,53 @@ async function mountAiCheck(d, c, qs, miss, form) {
     }
     msg(found ? `Done. The AI found ${found} of ${targets.length}. Its suggestions are marked "AI" below. Press "Use this" to accept one, then Save.` : 'Done. The AI could not find these in the CV either. Please fill them in from the original file.');
   };
-  $('#aiGo').onclick = run;
-  if (auto) run();
+  const startEngine = async () => {
+    msg(CVAI.isLoaded() ? 'Starting the AI…' : 'Loading the AI model. The first time this downloads about 1 GB; after that it starts in a few seconds.');
+    return CVAI.load((text, p) => msg(`Loading the AI model: ${Math.round(p * 100)}%`));
+  };
+  // Whole CV: the AI reads everything and its full reading is shown next to the form, to take field by field.
+  const runWhole = async () => {
+    const bt = $('#aiWholeGo'); bt.disabled = true; if ($('#aiGo')) $('#aiGo').disabled = true;
+    let engine, r;
+    try { engine = await startEngine(); } catch (e) { msg('The AI could not start on this computer: ' + (e && e.message ? e.message : e)); bt.disabled = false; return; }
+    const t0 = Date.now();
+    try { r = await CVAI.readWhole(engine, d.rawText, (k, n) => msg(n > 1 ? `The AI is reading the whole CV (part ${k} of ${n}). This can take a minute or two…` : 'The AI is reading the whole CV. This can take a minute or two…')); }
+    catch (e) { msg('The AI stopped with an error: ' + (e && e.message ? e.message : e)); bt.disabled = false; return; }
+    if (!box.isConnected) return;
+    msg(`Done in ${Math.round((Date.now() - t0) / 1000)} seconds. The AI's reading is below. Press "Use this" for what is right, then Save. Anything it gave that is not written in the CV was left out.`);
+    const out = $('#aiWhole');
+    const lab = { name: 'Full name', father: "Father's name", email: 'Email', phone: 'Phone', dob: 'Date of birth', address: 'Address' };
+    let html = '<table class="aiw">';
+    for (const [k, l] of Object.entries(lab)) {
+      let v = r[k];
+      if (k === 'dob' && v) { const p = CVRules.parseDob(v); v = p && p.iso ? isoToDmy(p.iso) : ''; }
+      if (!v) continue;
+      const cur = ($('#f_' + k) || {}).value || '';
+      const same = cur.trim().toLowerCase() === v.toLowerCase() || (k === 'phone' && cur.replace(/\D/g, '').slice(-10) === v.replace(/\D/g, '').slice(-10));
+      html += `<tr><th>${esc(l)}</th><td>${esc(v)}${cur && !same ? `<div class="muted small">Now: ${esc(cur)}</div>` : ''}</td><td>${same ? '<span class="muted small">same</span>' : `<button type="button" class="tiny" data-aif="${k}" data-v="${esc(v)}">Use this</button>`}</td></tr>`;
+    }
+    html += '</table>';
+    const jobLine = (e) => [e.position, e.organisation].filter(Boolean).join(', ') + (e.start || e.end ? ` (${[e.start, e.end].filter(Boolean).join(' – ')})` : '');
+    const eduLine = (e) => [e.degree, e.institution].filter(Boolean).join(', ') + (e.result ? `, ${e.result}` : '') + (e.end ? ` (${e.end})` : '');
+    if (r.experience.length) html += `<h4>Work experience (${r.experience.length})</h4><ul>${r.experience.map((e) => `<li>${esc(jobLine(e))}</li>`).join('')}</ul><button type="button" class="tiny" data-ail="exp" data-m="replace">Use this list (replace the jobs)</button> <button type="button" class="tiny" data-ail="exp" data-m="add">Add these jobs</button>`;
+    if (r.education.length) html += `<h4>Education (${r.education.length})</h4><ul>${r.education.map((e) => `<li>${esc(eduLine(e))}</li>`).join('')}</ul><button type="button" class="tiny" data-ail="edu" data-m="replace">Use this list (replace education)</button> <button type="button" class="tiny" data-ail="edu" data-m="add">Add these</button>`;
+    if (html === '<table class="aiw"></table>') html = '<p class="muted small">The AI found nothing it could confirm in the CV text.</p>';
+    out.innerHTML = html;
+    $$('[data-aif]', out).forEach((b2) => { b2.onclick = () => { const el = $('#f_' + b2.dataset.aif); el.value = b2.dataset.v; el.dispatchEvent(new Event('input', { bubbles: true })); el.closest('.field').classList.add('answered'); form.dataset.dirty = '1'; b2.replaceWith(Object.assign(document.createElement('span'), { className: 'muted small', textContent: 'used' })); }; });
+    $$('[data-ail]', out).forEach((b2) => { b2.onclick = () => {
+      const exp = b2.dataset.ail === 'exp', wrap = $(exp ? '#exps' : '#edus');
+      const list = (exp ? r.experience : r.education).map((e) => (exp ? rows.expRow({ ...e, start: e.start ? CVRules.normPeriodToken(e.start) : '', end: e.end ? CVRules.normPeriodToken(e.end) : '' }, 'a' + uid()) : rows.eduRow({ ...e, start: '' }, 'a' + uid()))).join('');
+      if (b2.dataset.m === 'replace') wrap.innerHTML = list; else wrap.insertAdjacentHTML('beforeend', list);
+      if (exp && $('#noexp')) $('#noexp').checked = false;
+      form.dataset.dirty = '1';
+      $$(`[data-ail="${b2.dataset.ail}"]`, out).forEach((x) => { x.disabled = true; });
+      toast(exp ? 'Jobs updated from the AI. Check them, then Save.' : 'Education updated from the AI. Check it, then Save.');
+    }; });
+    bt.disabled = false; if ($('#aiGo')) $('#aiGo').disabled = false;
+  };
+  if ($('#aiGo')) $('#aiGo').onclick = run;
+  $('#aiWholeGo').onclick = runWhole;
+  if (auto && targets.length) run();
 }
 function viewProfile(main, id) {
   const d = S.cvs.get(id);
