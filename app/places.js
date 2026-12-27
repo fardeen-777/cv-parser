@@ -22,6 +22,7 @@
   const B = `(?<![${L}])`, A = `(?![${L}])`;
   const DIST_LAB = '(?:dist(?:rict)?|zill?a|jell?a|zell?a|জেলা)';
   const UPZ_LAB = '(?:upa-?z[iy]ll?a|upo-?z[iy]ll?a|thana|p\\.?\\s?s|police\\s*station|উপজেলা|থানা)';
+  const THANA_LAB_RE = /^(?:thana|p\.?\s?s|police\s*station|থানা)$/i;
   const NAME = `([${L}][${L}'’.\\-]*(?:\\s+[${L}][${L}'’\\-]*){0,2})`;
   const SEP = '[.:;：ঃ\\-–]*';
   const SADAR_RE = /^(?:sadar|sador|সদর)$/i;
@@ -39,6 +40,10 @@
     return k.replace(/[aeiouy]/g, '').replace(/(.)\1+/g, '$1');
   }
   const DISTRICTS = {}, DIST_SKEL = {}, UPAZILAS = {}, UPZ_SKEL = {};
+  // City thanas (metropolitan police stations) are listed after the upazilas. They have no upazila of their own.
+  const FIRST_CITY = DATA.upazilas.findIndex((u) => u.name === 'Adabor' && u.district === 'Dhaka');
+  const CITY = new Set(DATA.upazilas.slice(FIRST_CITY < 0 ? DATA.upazilas.length : FIRST_CITY).map((u) => u.name + '|' + u.district));
+  const isCity = (name, dist) => CITY.has(name + '|' + dist);
   const noParen = (n) => n.replace(/\s*\(.*?\)/g, '');
   for (const d of DATA.districts) {
     DISTRICTS[key(d.name)] = d.name;
@@ -70,16 +75,18 @@
     return stripName(n.trim().replace(new RegExp(`\\s*${B}(?:${DIST_LAB}|${UPZ_LAB}|post|p\\.?\\s?o|road|village|vill)${A}.*$`, 'i'), ''));
   }
   function findPlace(address) {
-    const out = { district: { value: '' }, upazila: { value: '' } };
+    const out = { district: { value: '' }, upazila: { value: '' }, thana: { value: '' } };
     const text = (address || '').trim();
     if (!text) return out;
     const labD = [], labU = [];
     for (const m of text.matchAll(new RegExp(`${B}${DIST_LAB}${A}\\s*${SEP}\\s*${NAME}`, 'gi'))) labD.push(cleanName(m[1]));
     for (const m of text.matchAll(new RegExp(`${NAME}\\s+${DIST_LAB}${A}`, 'gi'))) labD.push(m[1].split(/\s+/).pop());
-    for (const m of text.matchAll(new RegExp(`${B}${UPZ_LAB}${A}\\s*${SEP}\\s*${NAME}`, 'gi'))) labU.push(cleanName(m[1]) || m[1].split(/\s+/)[0]);
-    for (const m of text.matchAll(new RegExp(`${NAME}\\s+${UPZ_LAB}${A}`, 'gi'))) {
+    const labKind = {};
+    for (const m of text.matchAll(new RegExp(`${B}(${UPZ_LAB})${A}\\s*${SEP}\\s*${NAME}`, 'gi'))) { const n = cleanName(m[2]) || m[2].split(/\s+/)[0]; labU.push(n); labKind[n] = THANA_LAB_RE.test(m[1].trim()) ? 'thana' : 'upazila'; }
+    for (const m of text.matchAll(new RegExp(`${NAME}\\s+(${UPZ_LAB})${A}`, 'gi'))) {
       const w = m[1].split(/\s+/);
-      labU.push(w.length >= 2 && SADAR_RE.test(w[w.length - 1]) ? w.slice(-2).join(' ') : w[w.length - 1]);
+      const n = w.length >= 2 && SADAR_RE.test(w[w.length - 1]) ? w.slice(-2).join(' ') : w[w.length - 1];
+      labU.push(n); labKind[n] = THANA_LAB_RE.test(m[2].trim()) ? 'thana' : 'upazila';
     }
     let district = null, dHow = null;
     for (const n of labD) if (DISTRICTS[key(n)]) { district = DISTRICTS[key(n)]; dHow = 'exact'; break; }
@@ -95,8 +102,9 @@
         if (s && s.size === 1 && key(n).length >= 4) { district = [...s][0]; dHow = 'near'; break; }
       }
     }
-    let upazila = null, uHow = null;
+    let upazila = null, uHow = null, uLab = null;
     for (const n of labU) {
+      uLab = labKind[n] || null;
       const ws = n.split(/\s+/);
       if (SADAR_RE.test(ws[ws.length - 1]) && district) { upazila = `${district} Sadar`; uHow = 'exact'; break; }
       const opts = UPAZILAS[key(n)] || [];
@@ -136,12 +144,29 @@
         from_upazila: 'No district is written; this is the district of the thana/upazila given. Please confirm.' }[dHow] };
     }
     if (upazila) {
-      if (uHow === 'exact') out.upazila = { value: upazila };
-      else out.upazila = { value: '', suggestion: upazila, reason: {
-        near: 'The spelling is close to this thana/upazila but not exact. Please confirm.',
-        other_district: `This thana/upazila is listed under a different district, not ${district}. Please check.`,
-        unknown: 'This is written as the thana/upazila but it is not in the list of Bangladesh upazilas and city thanas. Please check the spelling.',
+      // A city thana (Mirpur, Dhaka) is a thana only. An upazila written as "Thana: X" is both: in the
+      // countryside the thana (police station) and the upazila share the name. "Upazila: X" fills the upazila only.
+      const city = district ? isCity(upazila, district) : [...CITY].some((k) => k.startsWith(upazila + '|'));
+      const toThana = city || uLab === 'thana' || (uHow === 'unknown' && uLab === 'thana');
+      const toUpazila = !city && (uLab !== 'thana' || uHow !== 'unknown');
+      const what = city ? 'city thana' : uLab === 'thana' ? 'thana' : 'upazila';
+      const item = uHow === 'exact' ? { value: upazila } : { value: '', suggestion: upazila, reason: {
+        near: `The spelling is close to this ${what} but not exact. Please confirm.`,
+        other_district: `This ${what} is listed under a different district, not ${district}. Please check.`,
+        unknown: `This is written as the ${what} but it is not in the list of Bangladesh upazilas and city thanas. Please check the spelling.`,
         only_upazila: "No 'Thana' or 'Upazila' label was found; this place name matches an upazila. Please confirm." }[uHow] };
+      if (toThana) out.thana = { ...item };
+      if (toUpazila) out.upazila = { ...item };
+    }
+    if (!out.thana) out.thana = { value: '' };
+    // "Thana: Tongi, Upazila: Gazipur Sadar": the other label names its own place
+    for (const [n, kind] of Object.entries(labKind)) {
+      if (out[kind].value || out[kind].suggestion) continue;
+      const ws = n.split(/\s+/);
+      if (SADAR_RE.test(ws[ws.length - 1]) && district) { out[kind] = { value: `${district} Sadar` }; continue; }
+      const opts = (UPAZILAS[key(n)] || []).filter((o) => !district || o[1] === district);
+      if (opts.length) out[kind] = { value: opts[0][0] };
+      else if (key(n).length >= 3) out[kind] = { value: '', suggestion: n.trim(), reason: `This is written as the ${kind} but it is not in the list of Bangladesh upazilas and city thanas. Please check the spelling.` };
     }
     return out;
   }

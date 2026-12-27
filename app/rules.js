@@ -638,7 +638,9 @@
     if (!m) return '';
     const t = new Date();
     const months = (t.getFullYear() - +m[1]) * 12 + (t.getMonth() + 1 - +m[2]) - (t.getDate() < +m[3] ? 1 : 0);
-    return months >= 0 ? ymText(months) : '';
+    if (months < 0) return '';
+    const y = Math.floor(months / 12), mo = months % 12;
+    return `${y} year${y === 1 ? '' : 's'} and ${mo} month${mo === 1 ? '' : 's'}`;
   }
 
   function extractAddress(lines) {
@@ -1192,14 +1194,14 @@
     F.father = extractFather(lines);
     F.skills = { value: found.has('skills') ? extractSkills(sections.skills) : [] };
     // District and thana/upazila of the permanent address
-    const place = permSrc ? PLACES.findPlace(permSrc) : { district: { value: '' }, upazila: { value: '' } };
+    const place = permSrc ? PLACES.findPlace(permSrc) : { district: { value: '' }, upazila: { value: '' }, thana: { value: '' } };
     if (permKind === 'present' || permKind === 'unsure') {
       for (const k of Object.keys(place)) {
         const v = place[k].value || place[k].suggestion;
         if (v) place[k] = { value: '', suggestion: v, reason: permKind === 'present' ? 'Only a present address was found, not a permanent one. This is from the present address.' : 'Taken from an address that still needs your confirmation.' };
       }
     }
-    F.district = place.district; F.upazila = place.upazila;
+    F.district = place.district; F.upazila = place.upazila; F.thana = place.thana || { value: '' };
     const res = { fields: F, experience: [], education: [], training: [], sectionReview: {}, notes: [] };
     if (found.has('training')) {
       res.training = extractTraining(sections.training);
