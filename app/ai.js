@@ -4,10 +4,23 @@
    An answer that does not appear in the CV text is thrown away, so the AI can't invent a value. */
 (function (root) {
   'use strict';
-  const MODEL_F16 = 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC';
-  const MODEL_F32 = 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC';
-  let enginePromise = null, gpuInfo = null;
+  // Two sizes. "light" (0.5B, about 0.5 GB) is the default: it needs far less graphics memory, so the computer
+  // stays usable while it runs. "strong" (1.5B, about 1 GB) reads better but can freeze PCs with a weak or shared
+  // graphics chip.
+  const MODELS = {
+    light: { f16: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC', f32: 'Qwen2.5-0.5B-Instruct-q4f32_1-MLC', size: 'about 400 MB' },
+    strong: { f16: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC', f32: 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC', size: 'about 1 GB' },
+  };
+  // A smaller working memory than the model's 4096 default: less graphics memory and shorter bursts of work.
+  const CONTEXT = 2048;
+  const REST_MS = 400; // pause between two AI answers so the screen and other programs get the graphics chip back
+  const IDLE_MS = 3 * 60 * 1000; // free the graphics memory after 3 minutes without use
+  let enginePromise = null, gpuInfo = null, worker = null, idleTimer = null, loadedSize = '';
   const BASE = (document.currentScript && document.currentScript.src) || location.href;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function size() { const v = (typeof localStorage !== 'undefined' && localStorage.getItem('cvAiModel')) || 'light'; return MODELS[v] ? v : 'light'; }
+  function setSize(v) { if (!MODELS[v]) return; localStorage.setItem('cvAiModel', v); if (loadedSize && loadedSize !== v) unload(); }
 
   async function supported() {
     if (gpuInfo) return gpuInfo.ok;
@@ -21,16 +34,53 @@
     return gpuInfo.ok;
   }
 
+  // The model runs in a background worker, so the page itself never locks up while the AI thinks.
+  // If the browser can't start the worker (for example when the page is opened from a file), it runs in the page.
   function load(progress) {
-    if (enginePromise) return enginePromise;
+    if (enginePromise) { touch(); return enginePromise; }
+    const which = size();
+    loadedSize = which;
     enginePromise = (async () => {
       await supported();
       const webllm = await import(new URL('vendor/web-llm.js', BASE).href);
-      const model = gpuInfo.f16 ? MODEL_F16 : MODEL_F32;
-      return webllm.CreateMLCEngine(model, { initProgressCallback: (r) => progress && progress(r.text || '', r.progress || 0) });
+      const model = gpuInfo.f16 ? MODELS[which].f16 : MODELS[which].f32;
+      const cfg = { initProgressCallback: (r) => progress && progress(r.text || '', r.progress || 0) };
+      const opts = { context_window_size: CONTEXT };
+      let eng = null;
+      if (typeof Worker !== 'undefined' && location.protocol !== 'file:') {
+        try {
+          worker = new Worker(new URL('ai-worker.js', BASE), { type: 'module' });
+          eng = await webllm.CreateWebWorkerMLCEngine(worker, model, cfg, opts);
+        } catch (e) { if (worker) { worker.terminate(); worker = null; } eng = null; }
+      }
+      if (!eng) eng = await webllm.CreateMLCEngine(model, cfg, opts);
+      return eng;
     })();
-    enginePromise.catch(() => { enginePromise = null; });
+    enginePromise.catch(() => { enginePromise = null; loadedSize = ''; if (worker) { worker.terminate(); worker = null; } });
+    enginePromise.then(touch, () => {});
     return enginePromise;
+  }
+  function touch() { clearTimeout(idleTimer); idleTimer = setTimeout(() => { if (!busy) unload(); else touch(); }, IDLE_MS); }
+  async function unload() {
+    clearTimeout(idleTimer);
+    const p = enginePromise, w = worker;
+    enginePromise = null; worker = null; loadedSize = '';
+    if (!p) return;
+    try { const e = await p; await e.unload(); } catch (_) { /* ignore */ }
+    if (w) w.terminate();
+  }
+
+  // One AI question at a time, with a short rest after each, so two buttons (or the automatic check and a
+  // button) never make the graphics chip work twice as hard.
+  let chain = Promise.resolve(), busy = 0;
+  function complete(engine, req) {
+    const run = chain.then(async () => {
+      busy++;
+      try { return await engine.chat.completions.create(req); }
+      finally { busy--; touch(); await sleep(REST_MS); }
+    });
+    chain = run.catch(() => {});
+    return run;
   }
 
   // ---------------------------------------------------------------- pieces of the CV to show the AI
@@ -103,7 +153,7 @@
       { role: 'system', content: 'You read short pieces of CVs (resumes) and answer one question. Copy the answer exactly as it is written in the text. Reply only with JSON: {"value": "..."}. If the answer is not in the text, reply {"value": ""}.' },
       { role: 'user', content: `CV text:\n"""\n${snip}\n"""\n\nQuestion: ${question(t)}` },
     ];
-    const r = await engine.chat.completions.create({ messages: msgs, temperature: 0, max_tokens: 80, response_format: { type: 'json_object' } });
+    const r = await complete(engine, { messages: msgs, temperature: 0, max_tokens: 80, response_format: { type: 'json_object' } });
     let v = '';
     try { v = String(JSON.parse(r.choices[0].message.content).value || '').trim(); } catch (_) { return null; }
     v = v.replace(/^["'\s]+|["'\s.,;:]+$/g, '');
@@ -122,11 +172,19 @@
     'Copy every value exactly as it is written in the text. Never invent anything: leave a value "" or a list [] if it is not in the text. ' +
     'Ignore referees/references: their names, emails and phone numbers are not the candidate\'s. Reply only with JSON in this shape: ' +
     '{"name":"","father":"","email":"","phone":"","dob":"","address":"","experience":[{"organisation":"","position":"","start":"","end":""}],"education":[{"degree":"","institution":"","result":"","year":""}]}';
+  // Parts are cut by a rough token count: Bangla letters cost one to two tokens each, English about a quarter.
+  // Each part, the instructions and the answer must fit in the CONTEXT window together.
+  const weight = (s) => { const b = (s.match(/[\u0980-\u09FF]/g) || []).length; return b * 1.5 + (s.length - b) / 3.5; };
   function chunks(text, max) {
-    const out = []; let cur = '';
-    for (const l of (text || '').split('\n')) {
-      if (cur && cur.length + l.length + 1 > max) { out.push(cur); cur = ''; }
-      cur += (cur ? '\n' : '') + l.slice(0, max);
+    const out = []; let cur = '', w = 0;
+    for (let l of (text || '').split('\n')) {
+      while (weight(l) > max) { const cut = Math.max(20, Math.floor(l.length * max / weight(l))); chunksPush(l.slice(0, cut)); l = l.slice(cut); }
+      chunksPush(l);
+    }
+    function chunksPush(l) {
+      const lw = weight(l) + 1;
+      if (cur && w + lw > max) { out.push(cur); cur = ''; w = 0; }
+      cur += (cur ? '\n' : '') + l; w += lw;
     }
     if (cur.trim()) out.push(cur);
     return out;
@@ -134,16 +192,17 @@
   const str = (v) => (typeof v === 'string' ? v : v == null ? '' : String(v)).replace(/\s+/g, ' ').trim();
   const PRESENT_RE = /^(present|current|continuing|till date|to date|now|ongoing|running)$/i;
   async function readWhole(engine, text, progress) {
-    const parts = chunks(text, 4500);
+    const parts = chunks(text, 950);
     const res = { name: '', father: '', email: '', phone: '', dob: '', address: '', experience: [], education: [] };
     const seen = new Set();
     for (let k = 0; k < parts.length; k++) {
       progress && progress(k + 1, parts.length);
       const part = parts[k];
-      const r = await engine.chat.completions.create({
+      let r;
+      try { r = await complete(engine, {
         messages: [{ role: 'system', content: WHOLE_PROMPT }, { role: 'user', content: `CV text${parts.length > 1 ? ` (part ${k + 1} of ${parts.length})` : ''}:\n"""\n${part}\n"""` }],
-        temperature: 0, max_tokens: 1200, response_format: { type: 'json_object' },
-      });
+        temperature: 0, max_tokens: 700, response_format: { type: 'json_object' },
+      }); } catch (e) { if (/context|window|exceed|too long/i.test(String(e && e.message))) continue; throw e; }
       let j;
       try { j = JSON.parse(r.choices[0].message.content); } catch (_) { continue; }
       const ok = (v) => { v = str(v).replace(/^["'\s]+|["'\s.,;:]+$/g, ''); return v && grounded(v, part) ? v : ''; };
@@ -167,5 +226,5 @@
     return res;
   }
 
-  root.CVAI = { whyNot: () => (gpuInfo && gpuInfo.why) || '', supported, load, ask, readWhole, snippet, grounded, isLoaded: () => !!enginePromise };
+  root.CVAI = { whyNot: () => (gpuInfo && gpuInfo.why) || '', supported, load, unload, size, setSize, sizes: MODELS, chunks, ask, readWhole, snippet, grounded, isLoaded: () => !!enginePromise && loadedSize === size() };
 })(typeof self !== 'undefined' ? self : this);
