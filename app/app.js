@@ -63,6 +63,8 @@ function ageOf(c) {
 const period = (e) => { const s = (e.start || '').trim(), n = (e.end || '').trim(); return s && n ? `${s} – ${n}` : (s || n); };
 const jobLength = (e) => { const [n, exact] = CVRules.jobMonths(e.start, e.end); return n ? CVRules.ymText(n, !exact) : ''; };
 const totalExp = (c) => { const [n, exact] = CVRules.totalMonths(c.experience || []); return n ? CVRules.ymText(n, !exact) : ''; };
+const undatedJobs = (jobs) => (jobs || []).filter((e) => (e.organisation || e.position) && !CVRules.jobMonths(e.start, e.end)[0]).length;
+const totalExpLine = (c) => { const t = totalExp(c), u = undatedJobs(c.experience); return (t ? `· ${t} in total` : '') + (u ? ` (${u} job${u === 1 ? '' : 's'} without full dates not counted)` : ''); };
 const trainingLines = (c) => (c.training || []).map((e) => { let l = [e.title, e.institute, period(e), e.duration].filter(Boolean).join(', '); if (e.topic && !(e.title || '').includes(e.topic)) l += ' — ' + e.topic; return l; }).filter(Boolean);
 function expLines(c) {
   const out = (c.experience || []).map((e) => { let l = [e.position, e.organisation].filter(Boolean).join(', ') || '(details missing)'; if (period(e)) { const ln = jobLength(e); l += ` (${period(e)}${ln ? ', ' + ln : ''})`; } return l; });
@@ -922,7 +924,7 @@ function viewCv(main, id) {
     <h2>Candidate details</h2>
     ${fld('name', 'Full name', 'text')}${fld('father', "Father's name", 'text')}${fld('email', 'Email', 'text')}${fld('phone', 'Phone', 'text')}${fld('nid', 'NID number', 'text')}${fld('address', 'Address', 'ta')}${fld('district', 'District (permanent address)', 'text')}${fld('thana', 'Thana (permanent address)', 'text')}${fld('upazila', 'Upazila (permanent address)', 'text')}${fld('dob', 'Date of birth (DD/MM/YYYY)', 'text', isoToDmy(c.dob), 'placeholder="DD/MM/YYYY" inputmode="numeric"')}${fld('age', 'Age', 'text', ageOf(c), c.dob ? 'readonly title="Worked out from the date of birth"' : 'placeholder="Only if there is no date of birth"')}
     <div class="field"><label for="f_skills">Skills (one per line)</label><textarea id="f_skills" rows="${Math.min(10, Math.max(3, (c.skills || []).length + 1))}">${esc((c.skills || []).join('\n'))}</textarea></div>
-    <h3>Work experience${totalExp(c) ? ` <span class="muted small" style="text-transform:none;letter-spacing:0">· ${esc(totalExp(c))} in total</span>` : ''}</h3>${sec('experience')}
+    <h3>Work experience <span id="expTot" class="muted small" style="text-transform:none;letter-spacing:0">${esc(totalExpLine(c))}</span></h3>${sec('experience')}
     <label class="chk"><input type="checkbox" id="noexp" ${c.noExperience ? 'checked' : ''}> No work experience (fresher)</label>
     <div id="exps">${c.experience.map(expRow).join('')}</div><button type="button" class="tiny" id="addE">+ Add job</button>
     <h3>Education</h3>${sec('education')}
@@ -969,6 +971,8 @@ function viewCv(main, id) {
     if (iso) { ageEl.value = ageOf({ dob: iso }); ageEl.readOnly = true; } else if (ageEl.readOnly) { ageEl.value = ''; ageEl.readOnly = false; }
   });
   $('#addE').onclick = () => { $('#exps').insertAdjacentHTML('beforeend', expRow({}, 'n' + uid())); };
+  const updTot = () => { const jobs = $$('[data-exp]', $('#exps')).filter((r) => !$('[data-del]', r).checked).map((r) => { const o = {}; $$('[data-k]', r).forEach((i) => { o[i.dataset.k] = i.value.trim(); }); return o; }); $('#expTot').textContent = totalExpLine({ experience: jobs }); };
+  $('#exps').addEventListener('input', updTot); $('#exps').addEventListener('change', updTot);
   $('#addD').onclick = () => { $('#edus').insertAdjacentHTML('beforeend', eduRow({}, 'n' + uid())); };
   $('#addT').onclick = () => { $('#trns').insertAdjacentHTML('beforeend', trnRow({}, 'n' + uid())); };
   const go = async (to) => { if (!to) return; if (form.dataset.dirty === '1' && !(await confirmBox('You have unsaved changes on this record. Leave without saving?', 'Leave'))) return; form.dataset.dirty = '0'; location.hash = '#cv-' + to; };
@@ -1107,6 +1111,7 @@ async function mountAiCheck(d, c, qs, miss, form, rows) {
       old.forEach((row) => { const del = $('[data-del]', row); if (del) del.checked = true; row.classList.add('aiold-row'); });
       wrap.insertAdjacentHTML('afterbegin', list.map(make).join(''));
       [...wrap.children].slice(0, list.length).forEach((row) => row.classList.add('aifill'));
+      wrap.dispatchEvent(new Event('change'));
       return list.length;
     };
     const nj = putRows('#exps', r.experience, (e) => rows.expRow({ ...e, start: e.start ? CVRules.normPeriodToken(e.start) : '', end: e.end ? CVRules.normPeriodToken(e.end) : '' }, 'a' + uid()));

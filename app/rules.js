@@ -601,35 +601,48 @@
   function ymText(months, approx) {
     if (months == null) return '';
     const n = Math.max(0, Math.trunc(months)), y = Math.floor(n / 12), m = n % 12;
-    const bits = [];
-    if (y) bits.push(`${y} yr` + (y !== 1 ? 's' : ''));
-    if (m || !y) bits.push(`${m} mo` + (m !== 1 ? 's' : ''));
-    return (approx ? 'about ' : '') + bits.join(' ');
+    const yt = `${y} year${y === 1 ? '' : 's'}`, mt = `${m} month${m === 1 ? '' : 's'}`;
+    return (approx ? 'about ' : '') + (y && m ? `${yt} and ${mt}` : y ? yt : mt);
   }
+  // [year, month, exact, isPresent]
   function ym(tok, end) {
-    const t = (tok || '').trim();
+    let t = norm(tok || '').trim();
     if (!t) return null;
-    if (new RegExp(`^${PRESENT}$`, 'i').test(t) || t.toLowerCase() === 'present') { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, true]; }
+    if (new RegExp(`^${PRESENT}$`, 'i').test(t) || t.toLowerCase() === 'present') { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, true, true]; }
+    // "Jan'21", "Jan-21", "January 21"
+    const two = t.match(new RegExp(`^(${MON})\\s*['\u2019\\-/,]?\\s*(\\d{2})$`, 'i'));
+    if (two) { const yy = +two[2], cy = new Date().getFullYear() % 100; return [(yy <= cy ? 2000 : 1900) + yy, monthFromWord(two[1]), true, false]; }
+    t = normPeriodToken(t);
     const m = t.match(new RegExp(MON, 'i')), y = t.match(YEAR_RE);
-    if (m && y) return [+y[1], monthFromWord(m[0]), true];
-    if (y) return [+y[1], end ? 12 : 1, false];
+    if (m && y) return [+y[1], monthFromWord(m[0]), true, false];
+    if (y) return [+y[1], end ? 12 : 1, false, false];
     return null;
   }
-  function jobMonths(start, end) {
+  // Months worked: "Jan 2022 - Dec 2022" is 12 months (the end month counts), which matches
+  // the per-job figures the Padakhep career portal prints. A running job counts whole months
+  // up to today, and no job counts past today. "2018 - 2019" (no months) counts as Jan to Dec.
+  function span(start, end) {
     const a = ym(start), b = ym(end, true);
-    if (!a || !b) return [null, false];
-    const n = (b[0] - a[0]) * 12 + (b[1] - a[1]) + 1;
-    if (n <= 0 || n > 600) return [null, false];
-    return [n, a[2] && b[2]];
+    if (!a || !b) return null;
+    const d = new Date(), now = d.getFullYear() * 12 + d.getMonth();
+    const ai = a[0] * 12 + a[1] - 1;
+    let bi = b[3] ? now : b[0] * 12 + b[1];
+    if (bi > now) bi = now;
+    const n = bi - ai;
+    if (n <= 0 || n > 600) return null;
+    return { ai, bi, exact: a[2] && b[2] };
+  }
+  function jobMonths(start, end) {
+    const s = span(start, end);
+    return s ? [s.bi - s.ai, s.exact] : [null, false];
   }
   function totalMonths(jobs) {
     const months = new Set(); let exact = true, any = false;
     for (const e of jobs || []) {
-      const [n, ex] = jobMonths(e.start, e.end);
-      if (!n) continue;
-      any = true; exact = exact && ex;
-      const a = ym(e.start), i = a[0] * 12 + a[1] - 1;
-      for (let k = 0; k < n; k++) months.add(i + k);
+      const s = span(e.start, e.end);
+      if (!s) continue;
+      any = true; exact = exact && s.exact;
+      for (let k = s.ai; k < s.bi; k++) months.add(k);
     }
     return any ? [months.size, exact] : [null, false];
   }
@@ -924,7 +937,7 @@
     for (const l of joined) {
       const t = norm(l);
       if (t && !RANGE_RE.test(t) && TOTAL_EXP_RE.test(t) && !/\b(?:officer|manager|assistant|ltd|limited)\b/i.test(t.replace(/\b(?:in|of|as|at)\b.*$/i, ''))) {
-        if (notes && /total|year\s+of|experience/i.test(t) && !notes.some((n) => n.startsWith('The CV states'))) notes.push(`The CV states the total experience as: "${t}". The total shown is worked out from the job dates.`);
+        if (notes && /total|year\s+of|experience/i.test(t) && !notes.some((n) => n.startsWith('The CV states'))) { const dy = t.match(/(\d{1,2}(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)\b/i); const mo = dy ? Math.round(parseFloat(dy[1]) * 12) : null; notes.push(`The CV states the total experience as: "${t}"${mo != null && /\./.test(dy[1]) ? ` (about ${ymText(mo)})` : ''}. The total shown is worked out from the job dates.`); }
         continue;
       }
       if (t && (isJobTableHeader(t) || (/\b(?:period|duration)\b/i.test(t) && /organi[sz]ation|employer|company/i.test(t) && !/\d/.test(t)))) continue;
