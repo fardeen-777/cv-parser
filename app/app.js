@@ -99,6 +99,19 @@ function questions(c) {
   for (const s of ['experience', 'education', 'training']) (c[s] || []).forEach((e, i) => { for (const [f, it] of Object.entries(e.review || {})) q.push([`${s}${i}`, f, it]); });
   return q;
 }
+// User rule 2026-12-27: the address is never left as a question. Whatever was suggested for the address,
+// district, thana and upazila goes straight into the boxes; the admin corrects it later if needed.
+const ADDRESS_KEYS = ['address', 'district', 'thana', 'upazila'];
+function takeAddress(c) {
+  if (!c || !c.review) return c;
+  for (const k of ADDRESS_KEYS) {
+    const it = c.review[k];
+    if (!it) continue;
+    if (!c[k] && it.suggestion) c[k] = it.suggestion;
+    if (c[k]) delete c.review[k];
+  }
+  return c;
+}
 function computeStatus(doc) {
   const c = doc.cand || {};
   if (doc.error) return 'difficult_to_read';
@@ -230,7 +243,7 @@ async function initStorage() {
   db.collection('cvs').onSnapshot((snap) => {
     for (const ch of snap.docChanges()) {
       if (ch.type === 'removed') S.cvs.delete(ch.doc.id);
-      else { const d = ch.doc.data(); S.cvs.set(ch.doc.id, JSON.parse(JSON.stringify({ ...d, id: ch.doc.id }))); }
+      else { const d = JSON.parse(JSON.stringify({ ...ch.doc.data(), id: ch.doc.id })); if (d.cand && d.cand.review && ADDRESS_KEYS.some((k) => d.cand.review[k])) { takeAddress(d.cand); d.status = computeStatus(d); } S.cvs.set(ch.doc.id, d); }
     }
     if (!snap.metadata.fromCache) { gotCv = true; connOk(); } done(); softRender();
   }, () => { gotCv = true; done(); connLost(); });
@@ -432,6 +445,7 @@ function buildCand(res) {
     if (!c[k] && it.reason) c.review[k] = { suggestion: it.suggestion || '', reason: it.reason };
   }
   if (c.dob || c.review.dob) delete c.review.age;
+  takeAddress(c);
   c.experience = res.experience; c.education = res.education; c.training = res.training || [];
   for (const [k, v] of Object.entries(res.sectionReview)) c.review[k] = v;
   c.noExperience = false;
@@ -958,7 +972,7 @@ function viewCv(main, id) {
       const box = el.closest('.field');
       $$('.autoplace', box).forEach((x) => x.remove());
       if (el.dataset.manual === '1') continue;
-      if (f.value) { el.value = f.value; el.dataset.auto = '1'; box.classList.remove('miss'); box.insertAdjacentHTML('beforeend', '<div class="muted small autoplace">Filled in from the address.</div>'); }
+      if (f.value || f.suggestion) { el.value = f.value || f.suggestion; el.dataset.auto = '1'; box.classList.remove('miss'); box.insertAdjacentHTML('beforeend', '<div class="muted small autoplace">Filled in from the address.</div>'); }
       else {
         if (el.dataset.auto === '1') { el.value = ''; el.dataset.auto = ''; }
         if (f.suggestion) {
