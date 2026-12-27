@@ -226,5 +226,101 @@
     return res;
   }
 
-  root.CVAI = { whyNot: () => (gpuInfo && gpuInfo.why) || '', supported, load, unload, size, setSize, sizes: MODELS, chunks, ask, readWhole, snippet, grounded, isLoaded: () => !!enginePromise && loadedSize === size() };
+  // ---------------------------------------------------------------- one section (button next to each heading)
+  // Only that part of the CV is shown to the AI, so it is quicker and less likely to mix sections up.
+  // If the CV has no heading the AI can be pointed to (odd layouts), it reads the whole text for that section.
+  const HEAD = {
+    experience: /\b(experience|employment|work\s+history|career\s+history|professional\s+history|job\s+history)\b|অভিজ্ঞতা|চাকরি/i,
+    education: /\b(education|educational|academic|qualifications?)\b|শিক্ষা/i,
+    training: /\b(trainings?|courses?|certifications?|certificates?|workshops?)\b|প্রশিক্ষণ/i,
+    other: /(skills?|references?|referees?|personal\s+(details?|information|info|particulars|data|profile)|^personal|languages?|awards?|achievements?|projects|interests?|hobbies|extra[\s-]*curricular|volunteer\w*\s+(experience|work|activities)|declaration|objective|summary|^profile|^contact(\s+(details?|information|info))?$|publications?|activities|memberships?)\s*$|ব্যক্তিগত|দক্ষতা/i,
+  };
+  // A job title is never a heading ("Training Coordinator", "Education Officer").
+  const TITLE_WORDS = /\b(officer|manager|coordinator|assistant|associate|executive|teacher|specialist|lead|director|intern|consultant|analyst|engineer|head|supervisor|organi[sz]er|trainer|facilitator|instructor|developer|designer)\b/i;
+  const isHeading = (l) => l.length <= 50 && l.split(/\s+/).length <= 6 && !/^[•\-*▪●◦·]/.test(l) && !/\d{4}/.test(l) && !/years?\s+of/i.test(l) && !/[.;]$/.test(l) && !/:\s*\S/.test(l) && !TITLE_WORDS.test(l);
+  const headKind = (l) => {
+    if (!isHeading(l)) return '';
+    const t = l.replace(/[:：|_\-–—]+\s*$/, '').trim();
+    for (const k of ['experience', 'education', 'training', 'other']) if (HEAD[k].test(t)) return k;
+    return '';
+  };
+  function sectionText(text, sec) {
+    const L = linesOf(text);
+    if (sec === 'personal') {
+      // The top of the CV (name and contact lines) and every line about personal details.
+      const top = L.slice(0, 15).join('\n');
+      const rest = around(L.slice(15), (l) => /father|mother|birth|\bd\.?o\.?b\b|address|vill|village|post|thana|upazila|district|nid|national\s*id|religion|nationality|marital|gender|blood|@|phone|mobile|cell|পিতা|জন্ম|ঠিকানা|মোবাইল/i.test(l), 0, 1, 30);
+      return (top + (rest ? '\n' + rest : '')).slice(0, 3000);
+    }
+    const out = []; let on = false;
+    for (const l of L) {
+      const k = headKind(l);
+      if (k) on = k === sec;
+      if (on) out.push(l);
+    }
+    const s = out.join('\n');
+    return s.replace(/\s/g, '').length >= 40 ? s : text;
+  }
+  const SEC_SHAPE = {
+    personal: '{"name":"","father":"","email":"","phone":"","dob":"","address":""}',
+    experience: '{"experience":[{"organisation":"","position":"","start":"","end":""}]}',
+    education: '{"education":[{"degree":"","institution":"","result":"","year":""}]}',
+    training: '{"training":[{"title":"","institute":"","topic":"","start":"","end":"","duration":""}]}',
+  };
+  const SEC_WHAT = {
+    personal: "the candidate's personal details: full name, father's name, own email, own phone, date of birth and address (the permanent address if there is one)",
+    experience: 'every job: the organisation or company, the job title / designation, and the start and end dates. The organisation is never the job title, a department or a place',
+    education: 'every degree or exam: its name, the school, college or university, the result (GPA, CGPA, class or division) and the passing year',
+    training: 'every training, course, workshop or certificate: its name, the institute that gave it, what it was about, the dates and how long it lasted',
+  };
+  async function readSection(engine, text, sec, progress) {
+    const part0 = sectionText(text, sec);
+    const parts = chunks(part0, 950);
+    const res = { name: '', father: '', email: '', phone: '', dob: '', address: '', experience: [], education: [], training: [], whole: part0 === text };
+    const seen = new Set();
+    const prompt = `You read part of a CV (resume), which may be jumbled because of its layout, and pull out ${SEC_WHAT[sec]}. ` +
+      'Copy every value exactly as it is written in the text. Never invent anything: leave a value "" or a list [] if it is not in the text. ' +
+      (sec === 'personal' ? 'Ignore referees/references: their names, emails and phone numbers are not the candidate\'s. ' : '') +
+      `Reply only with JSON in this shape: ${SEC_SHAPE[sec]}`;
+    for (let k = 0; k < parts.length; k++) {
+      progress && progress(k + 1, parts.length);
+      const part = parts[k];
+      let r;
+      try { r = await complete(engine, {
+        messages: [{ role: 'system', content: prompt }, { role: 'user', content: `CV text${parts.length > 1 ? ` (part ${k + 1} of ${parts.length})` : ''}:\n"""\n${part}\n"""` }],
+        temperature: 0, max_tokens: 700, response_format: { type: 'json_object' },
+      }); } catch (e) { if (/context|window|exceed|too long/i.test(String(e && e.message))) continue; throw e; }
+      let j;
+      try { j = JSON.parse(r.choices[0].message.content); } catch (_) { continue; }
+      const ok = (v) => { v = str(v).replace(/^["'\s]+|["'\s.,;:]+$/g, ''); return v && grounded(v, part) ? v : ''; };
+      const when = (v) => { v = str(v); return PRESENT_RE.test(v) ? 'Present' : ok(v); };
+      if (sec === 'personal') {
+        for (const f of ['name', 'father', 'address', 'dob']) if (!res[f]) res[f] = ok(j[f]);
+        if (!res.email) { const v = ok(j.email); if (/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(v)) res.email = v; }
+        if (!res.phone) { const v = ok(j.phone); if (v.replace(/\D/g, '').length >= 10) res.phone = v; }
+      }
+      const list = (x) => (Array.isArray(x) ? x : []).filter((e) => e && typeof e === 'object');
+      if (sec === 'experience') for (const e of list(j.experience)) {
+        const x = { organisation: ok(e.organisation), position: ok(e.position), start: when(e.start), end: when(e.end) };
+        if (!x.organisation && !x.position) continue;
+        const key = 'e' + squash(x.organisation + x.position + x.start);
+        if (!seen.has(key)) { seen.add(key); res.experience.push(x); }
+      }
+      if (sec === 'education') for (const e of list(j.education)) {
+        const x = { degree: ok(e.degree), institution: ok(e.institution), result: ok(e.result), end: ok(e.year) };
+        if (!x.degree && !x.institution) continue;
+        const key = 'd' + squash(x.degree + x.institution + x.end);
+        if (!seen.has(key)) { seen.add(key); res.education.push(x); }
+      }
+      if (sec === 'training') for (const e of list(j.training)) {
+        const x = { title: ok(e.title), institute: ok(e.institute), topic: ok(e.topic), start: ok(e.start), end: ok(e.end), duration: ok(e.duration) };
+        if (!x.title) continue;
+        const key = 't' + squash(x.title + x.institute + x.start);
+        if (!seen.has(key)) { seen.add(key); res.training.push(x); }
+      }
+    }
+    return res;
+  }
+
+  root.CVAI = { whyNot: () => (gpuInfo && gpuInfo.why) || '', supported, load, unload, size, setSize, sizes: MODELS, chunks, ask, readWhole, readSection, sectionText, snippet, grounded, isLoaded: () => !!enginePromise && loadedSize === size() };
 })(typeof self !== 'undefined' ? self : this);

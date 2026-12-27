@@ -44,3 +44,7 @@ On a record with yellow or missing fields, press "Ask AI about them".
   (slower, about a minute or two) and fills in the boxes itself, with a purple edge.
   A box it changed shows the old value with "Put back". Earlier jobs and education rows stay
   below with "Remove this row" ticked. Check everything, then Save.
+- Each part of the form has its own purple button: "AI: read personal details",
+  "AI: read work experience", "AI: read education" and "AI: read training". The AI reads only
+  that part of the CV (quicker) and fills only those boxes, the same way as above. If the CV has
+  no heading for that part, it reads the whole CV for it.
