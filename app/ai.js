@@ -171,7 +171,7 @@
   const WHOLE_PROMPT = 'You read the text of a CV (resume), which may be jumbled because of its layout, and pull out the candidate\'s details. ' +
     'Copy every value exactly as it is written in the text. Never invent anything: leave a value "" or a list [] if it is not in the text. ' +
     'Ignore referees/references: their names, emails and phone numbers are not the candidate\'s. Reply only with JSON in this shape: ' +
-    '{"name":"","father":"","email":"","phone":"","dob":"","address":"","experience":[{"organisation":"","position":"","start":"","end":""}],"education":[{"degree":"","institution":"","result":"","year":""}]}';
+    '{"name":"","father":"","email":"","phone":"","dob":"","address":"","experience":[{"organisation":"","position":"","start":"","end":""}],"education":[{"degree":"","major":"","result":"","institution":"","year":""}]}';
   // Parts are cut by a rough token count: Bangla letters cost one to two tokens each, English about a quarter.
   // Each part, the instructions and the answer must fit in the CONTEXT window together.
   const weight = (s) => { const b = (s.match(/[\u0980-\u09FF]/g) || []).length; return b * 1.5 + (s.length - b) / 3.5; };
@@ -217,7 +217,7 @@
         if (!seen.has(key)) { seen.add(key); res.experience.push(x); }
       }
       for (const e of Array.isArray(j.education) ? j.education : []) {
-        const x = { degree: ok(e && e.degree), institution: ok(e && e.institution), result: ok(e && e.result), end: ok(e && e.year) };
+        const x = { degree: ok(e && e.degree), major: ok(e && e.major), institution: ok(e && e.institution), result: ok(e && e.result), end: ok(e && e.year) };
         if (!x.degree && !x.institution) continue;
         const key = 'd' + squash(x.degree + x.institution + x.end);
         if (!seen.has(key)) { seen.add(key); res.education.push(x); }
@@ -264,13 +264,13 @@
   const SEC_SHAPE = {
     personal: '{"name":"","father":"","email":"","phone":"","dob":"","address":""}',
     experience: '{"experience":[{"organisation":"","position":"","start":"","end":""}]}',
-    education: '{"education":[{"degree":"","institution":"","result":"","year":""}]}',
+    education: '{"education":[{"degree":"","major":"","result":"","institution":"","year":""}]}',
     training: '{"training":[{"title":"","institute":"","topic":"","start":"","end":"","duration":""}]}',
   };
   const SEC_WHAT = {
     personal: "the candidate's personal details: full name, father's name, own email, own phone, date of birth and address (the permanent address if there is one)",
     experience: 'every job: the organisation or company, the job title / designation, and the start and end dates. The organisation is never the job title, a department or a place',
-    education: 'every degree or exam: its name, the school, college or university, the result (GPA, CGPA, class or division) and the passing year',
+    education: 'every degree or exam: its name, the major, group or subject (if any), the result (GPA, CGPA, class or division), the board, school, college or university, and the passing year',
     training: 'every training, course, workshop or certificate: its name, the institute that gave it, what it was about, the dates and how long it lasted',
   };
   async function readSection(engine, text, sec, progress) {
@@ -307,7 +307,7 @@
         if (!seen.has(key)) { seen.add(key); res.experience.push(x); }
       }
       if (sec === 'education') for (const e of list(j.education)) {
-        const x = { degree: ok(e.degree), institution: ok(e.institution), result: ok(e.result), end: ok(e.year) };
+        const x = { degree: ok(e.degree), major: ok(e.major), institution: ok(e.institution), result: ok(e.result), end: ok(e.year) };
         if (!x.degree && !x.institution) continue;
         const key = 'd' + squash(x.degree + x.institution + x.end);
         if (!seen.has(key)) { seen.add(key); res.education.push(x); }
