@@ -921,15 +921,15 @@ function viewCv(main, id) {
   ${(c.notes || []).map((n) => `<div class="banner">${esc(n)}</div>`).join('')}${d.error ? `<div class="banner">Could not read the file: ${esc(d.error)}</div>` : ''}
   <div class="split">
   <form class="card" id="cvForm" data-dirty="0">
-    <h2>Candidate details</h2>
+    <h2>Candidate details <button type="button" class="tiny aisec" data-sec="personal" title="The AI reads only the personal details part of the CV and fills in the boxes below. Nothing is saved until you press Save.">AI: read personal details</button></h2>
     ${fld('name', 'Full name', 'text')}${fld('father', "Father's name", 'text')}${fld('email', 'Email', 'text')}${fld('phone', 'Phone', 'text')}${fld('nid', 'NID number', 'text')}${fld('address', 'Address', 'ta')}${fld('district', 'District (permanent address)', 'text')}${fld('thana', 'Thana (permanent address)', 'text')}${fld('upazila', 'Upazila (permanent address)', 'text')}${fld('dob', 'Date of birth (DD/MM/YYYY)', 'text', isoToDmy(c.dob), 'placeholder="DD/MM/YYYY" inputmode="numeric"')}${fld('age', 'Age', 'text', ageOf(c), c.dob ? 'readonly title="Worked out from the date of birth"' : 'placeholder="Only if there is no date of birth"')}
     <div class="field"><label for="f_skills">Skills (one per line)</label><textarea id="f_skills" rows="${Math.min(10, Math.max(3, (c.skills || []).length + 1))}">${esc((c.skills || []).join('\n'))}</textarea></div>
-    <h3>Work experience <span id="expTot" class="muted small" style="text-transform:none;letter-spacing:0">${esc(totalExpLine(c))}</span></h3>${sec('experience')}
+    <h3>Work experience <button type="button" class="tiny aisec" data-sec="experience" title="The AI reads only the work experience part of the CV and fills in the boxes below. Nothing is saved until you press Save.">AI: read work experience</button> <span id="expTot" class="muted small" style="text-transform:none;letter-spacing:0">${esc(totalExpLine(c))}</span></h3>${sec('experience')}
     <label class="chk"><input type="checkbox" id="noexp" ${c.noExperience ? 'checked' : ''}> No work experience (fresher)</label>
     <div id="exps">${c.experience.map(expRow).join('')}</div><button type="button" class="tiny" id="addE">+ Add job</button>
-    <h3>Education</h3>${sec('education')}
+    <h3>Education <button type="button" class="tiny aisec" data-sec="education" title="The AI reads only the education part of the CV and fills in the boxes below. Nothing is saved until you press Save.">AI: read education</button></h3>${sec('education')}
     <div id="edus">${c.education.map(eduRow).join('')}</div><button type="button" class="tiny" id="addD">+ Add qualification</button>
-    <h3>Training</h3>${sec('training')}
+    <h3>Training <button type="button" class="tiny aisec" data-sec="training" title="The AI reads only the training part of the CV and fills in the boxes below. Nothing is saved until you press Save.">AI: read training</button></h3>${sec('training')}
     <div id="trns">${c.training.map(trnRow).join('')}</div><button type="button" class="tiny" id="addT">+ Add training</button>
     <div class="savebar"><button class="primary" type="submit" data-next="0">Save</button>${nextId ? '<button type="submit" data-next="2">Save and go to next CV</button>' : ''}<button type="submit" data-next="1">Save and go to next record needing review</button></div>
   </form>
@@ -981,7 +981,7 @@ function viewCv(main, id) {
   $('#pPdf').onclick = () => exportProfiles([d], (c.name || 'candidate') + '_profile');
   if ($('#rr')) $('#rr').onclick = () => reread(id);
   mountPdfPreviews(main);
-  mountAiCheck(d, c, qs, miss, form, { expRow, eduRow });
+  mountAiCheck(d, c, qs, miss, form, { expRow, eduRow, trnRow });
   let next = '0';
   $$('[data-next]').forEach((bt) => { bt.onclick = () => { next = bt.dataset.next; }; });
   form.onsubmit = async (e) => {
@@ -1022,7 +1022,10 @@ function aiTargets(c, qs, miss) {
 async function mountAiCheck(d, c, qs, miss, form, rows) {
   const box = $('#aiBox');
   if (!box || !window.CVAI) return;
-  const off = (why) => { box.innerHTML = `<div class="banner ai"><b>AI check</b> · not available here. <span class="small">${why}</span></div>`; };
+  const off = (why) => {
+    box.innerHTML = `<div class="banner ai"><b>AI check</b> · not available here. <span class="small">${why}</span></div>`;
+    $$('.aisec', form).forEach((b) => { b.onclick = () => { box.scrollIntoView({ behavior: 'smooth', block: 'center' }); box.firstElementChild.classList.add('flash'); setTimeout(() => box.firstElementChild && box.firstElementChild.classList.remove('flash'), 1500); }; });
+  };
   if (!d.rawText) { off('No text was kept for this file. Press "Read file again" on the right, then the AI buttons will appear.'); return; }
   const targets = aiTargets(c, qs, miss);
   const ok = await CVAI.supported();
@@ -1033,27 +1036,38 @@ async function mountAiCheck(d, c, qs, miss, form, rows) {
       : 'The browser could not use this computer\'s graphics chip for the AI. Update Chrome or Edge, and the graphics driver (Windows Update), then reload. You can check it at edge://gpu or chrome://gpu: "WebGPU" should say "Hardware accelerated".');
     return;
   }
-  const auto = localStorage.getItem('cvAiAuto') === '1';
+  // On unless the admin turned it off (user rule 2026-12-27: run the AI on unsure fields automatically).
+  const auto = localStorage.getItem('cvAiAuto') !== '0';
+  const sz = CVAI.size();
   box.innerHTML = `<div class="banner ai"><b>AI check</b> · ${targets.length ? `${targets.length} unsure or missing field(s) on this record. <button type="button" class="tiny" id="aiGo">Ask AI about them</button>` : 'No unsure fields on this record.'}
     <button type="button" class="tiny" id="aiWholeGo" title="For CVs with an unusual layout. The AI reads everything and fills in the boxes below. Slower.">Run AI on whole CV</button>
-    <label class="chk small" style="display:inline-flex;margin-left:8px"><input type="checkbox" id="aiAuto" ${auto ? 'checked' : ''}> Ask about unsure fields automatically when I open a record</label>
-    <div class="muted small" id="aiMsg">Runs on this computer, free. The first time, it downloads the AI model once (about 1 GB). Its answers are only suggestions.</div></div>`;
+    <button type="button" class="tiny" id="aiStop" style="display:none">Stop the AI</button>
+    <div class="small" style="margin-top:4px"><label class="chk small" style="display:inline-flex"><input type="checkbox" id="aiAuto" ${auto ? 'checked' : ''}> Ask the AI about unsure fields automatically when I open a record</label>
+    <label class="small" style="margin-left:10px">AI size: <select id="aiSize" class="tiny" style="width:auto;display:inline-block;padding:3px 6px;font-size:13px">
+      <option value="light" ${sz === 'light' ? 'selected' : ''}>Light (recommended, keeps the PC usable)</option>
+      <option value="strong" ${sz === 'strong' ? 'selected' : ''}>Strong (reads better, needs a good graphics card)</option></select></label></div>
+    <div class="muted small" id="aiMsg">Runs on this computer, free. The first time, it downloads the AI model once (${CVAI.sizes[sz].size}). Its answers are only suggestions.</div></div>`;
   $('#aiAuto').onchange = (e) => localStorage.setItem('cvAiAuto', e.target.checked ? '1' : '0');
+  $('#aiSize').onchange = (e) => { CVAI.setSize(e.target.value); msg(`AI size changed. ${CVAI.sizes[CVAI.size()].size} is downloaded the first time it is used.`); };
+  let stopped = false;
+  const working = (on) => { const s = $('#aiStop'); if (s) s.style.display = on ? '' : 'none'; };
+  $('#aiStop').onclick = () => { stopped = true; working(false); CVAI.unload(); msg('Stopped. The AI was closed and its memory freed.'); if ($('#aiGo')) $('#aiGo').disabled = false; $('#aiWholeGo').disabled = false; lockAi(false); };
   const msg = (t) => { const m = $('#aiMsg'); if (m) m.textContent = t; };
+  const lockAi = (on) => { $$('.aisec', form).forEach((b) => { b.disabled = on; }); };
   const run = async () => {
     const bt = $('#aiGo'); if (bt) bt.disabled = true;
+    stopped = false; working(true);
     let engine;
-    try {
-      msg(CVAI.isLoaded() ? 'Starting the AI…' : 'Loading the AI model. The first time this downloads about 1 GB; after that it starts in a few seconds.');
-      engine = await CVAI.load((text, p) => msg(`Loading the AI model: ${Math.round(p * 100)}%`));
-    } catch (e) { msg('The AI could not start on this computer: ' + (e && e.message ? e.message : e)); if (bt) bt.disabled = false; return; }
+    try { engine = await startEngine(); }
+    catch (e) { working(false); if (stopped) return; msg('The AI could not start on this computer: ' + (e && e.message ? e.message : e)); if (bt) bt.disabled = false; return; }
     let found = 0;
     for (let k = 0; k < targets.length; k++) {
-      if (!box.isConnected) return; // the user moved to another record
+      if (!box.isConnected || stopped) return; // the user moved to another record or pressed Stop
       const t = targets[k];
       msg(`Asking the AI (${k + 1} of ${targets.length}): ${t.label}…`);
       let v = null;
       try { v = await CVAI.ask(engine, t, d.rawText); } catch (_) { v = null; }
+      if (stopped) return;
       const el = t.el();
       if (!v || !el || !box.isConnected) continue;
       let fill = v;
@@ -1065,23 +1079,19 @@ async function mountAiCheck(d, c, qs, miss, form, rows) {
       const sug = field.lastElementChild;
       $('button', sug).onclick = () => { el.value = fill; el.dispatchEvent(new Event('input', { bubbles: true })); field.classList.add('answered'); form.dataset.dirty = '1'; sug.hidden = true; el.focus(); };
     }
+    working(false);
+    if (bt) bt.disabled = false;
     msg(found ? `Done. The AI found ${found} of ${targets.length}. Its suggestions are marked "AI" below. Press "Use this" to accept one, then Save.` : 'Done. The AI could not find these in the CV either. Please fill them in from the original file.');
   };
   const startEngine = async () => {
-    msg(CVAI.isLoaded() ? 'Starting the AI…' : 'Loading the AI model. The first time this downloads about 1 GB; after that it starts in a few seconds.');
+    msg(CVAI.isLoaded() ? 'Starting the AI…' : `Loading the AI model. The first time this downloads ${CVAI.sizes[CVAI.size()].size}; after that it starts in a few seconds.`);
     return CVAI.load((text, p) => msg(`Loading the AI model: ${Math.round(p * 100)}%`));
   };
-  // Whole CV: the AI reads everything and its full reading is shown next to the form, to take field by field.
-  const runWhole = async () => {
-    const bt = $('#aiWholeGo'); bt.disabled = true; if ($('#aiGo')) $('#aiGo').disabled = true;
-    let engine, r;
-    try { engine = await startEngine(); } catch (e) { msg('The AI could not start on this computer: ' + (e && e.message ? e.message : e)); bt.disabled = false; return; }
-    const t0 = Date.now();
-    try { r = await CVAI.readWhole(engine, d.rawText, (k, n) => msg(n > 1 ? `The AI is reading the whole CV (part ${k} of ${n}). This can take a minute or two…` : 'The AI is reading the whole CV. This can take a minute or two…')); }
-    catch (e) { msg('The AI stopped with an error: ' + (e && e.message ? e.message : e)); bt.disabled = false; return; }
-    if (!box.isConnected) return;
-    // Put the AI's reading straight into the form. Empty boxes are filled; a box that already holds something
-    // different is changed too, with the old value kept under it to put back. Nothing is saved until Save.
+  // Puts the AI's reading straight into the form. Empty boxes are filled; a box that already holds something
+  // different is changed too, with the old value kept under it to put back. Nothing is saved until Save.
+  // which: the parts to fill (personal, experience, education, training).
+  const applyAi = (r, which) => {
+    const want = (k) => which.includes(k);
     const lab = { name: 'Full name', father: "Father's name", email: 'Email', phone: 'Phone', dob: 'Date of birth', address: 'Address' };
     let filled = 0, changed = 0;
     const mark = (el, old) => {
@@ -1092,7 +1102,7 @@ async function mountAiCheck(d, c, qs, miss, form, rows) {
       const b2 = $('.aiold button', field);
       if (b2) b2.onclick = () => { el.value = old; el.dispatchEvent(new Event('input', { bubbles: true })); field.classList.remove('aifill'); b2.parentElement.remove(); };
     };
-    for (const k of Object.keys(lab)) {
+    if (want('personal')) for (const k of Object.keys(lab)) {
       let v = r[k];
       if (k === 'dob' && v) { const p = CVRules.parseDob(v); v = p && p.iso ? isoToDmy(p.iso) : ''; }
       const el = $('#f_' + k);
@@ -1114,23 +1124,65 @@ async function mountAiCheck(d, c, qs, miss, form, rows) {
       wrap.dispatchEvent(new Event('change'));
       return list.length;
     };
-    const nj = putRows('#exps', r.experience, (e) => rows.expRow({ ...e, start: e.start ? CVRules.normPeriodToken(e.start) : '', end: e.end ? CVRules.normPeriodToken(e.end) : '' }, 'a' + uid()));
-    const ne = putRows('#edus', r.education, (e) => rows.eduRow({ ...e, start: '' }, 'a' + uid()));
+    const nj = !want('experience') ? 0 : putRows('#exps', r.experience, (e) => rows.expRow({ ...e, start: e.start ? CVRules.normPeriodToken(e.start) : '', end: e.end ? CVRules.normPeriodToken(e.end) : '' }, 'a' + uid()));
+    const ne = !want('education') ? 0 : putRows('#edus', r.education, (e) => rows.eduRow({ ...e, start: '' }, 'a' + uid()));
+    const nt = !want('training') ? 0 : putRows('#trns', r.training || [], (e) => rows.trnRow(e, 'a' + uid()));
     if (nj && $('#noexp')) $('#noexp').checked = false;
-    if (filled || changed || nj || ne) form.dataset.dirty = '1';
+    if (filled || changed || nj || ne || nt) form.dataset.dirty = '1';
     const bits = [];
     if (filled) bits.push(`filled ${filled} empty box(es)`);
     if (changed) bits.push(`changed ${changed} box(es) (the old value is shown under each, with "Put back")`);
     if (nj) bits.push(`put in ${nj} job(s)`);
     if (ne) bits.push(`put in ${ne} education row(s)`);
-    msg(bits.length
-      ? `Done in ${Math.round((Date.now() - t0) / 1000)} seconds. The AI ${bits.join(', ')}. AI entries have a purple edge. Earlier job and education rows are kept below with "Remove this row" ticked: untick any you want to keep. Check everything, then press Save.`
-      : `Done in ${Math.round((Date.now() - t0) / 1000)} seconds. The AI found nothing new it could confirm in the CV text.`);
-    bt.disabled = false; if ($('#aiGo')) $('#aiGo').disabled = false;
+    if (nt) bits.push(`put in ${nt} training row(s)`);
+    return bits;
   };
+  const doneMsg = (bits, t0, rowsToo) => msg(bits.length
+    ? `Done in ${Math.round((Date.now() - t0) / 1000)} seconds. The AI ${bits.join(', ')}. AI entries have a purple edge.${rowsToo ? ' Earlier rows are kept below with "Remove this row" ticked: untick any you want to keep.' : ''} Check everything, then press Save.`
+    : `Done in ${Math.round((Date.now() - t0) / 1000)} seconds. The AI found nothing new it could confirm in the CV text.`);
+  // Whole CV: the AI reads everything and fills the form.
+  const runWhole = async () => {
+    const bt = $('#aiWholeGo'); bt.disabled = true; if ($('#aiGo')) $('#aiGo').disabled = true; lockAi(true);
+    stopped = false; working(true);
+    const free = () => { bt.disabled = false; if ($('#aiGo')) $('#aiGo').disabled = false; lockAi(false); };
+    let engine, r;
+    try { engine = await startEngine(); } catch (e) { working(false); free(); if (stopped) return; msg('The AI could not start on this computer: ' + (e && e.message ? e.message : e)); return; }
+    const t0 = Date.now();
+    try { r = await CVAI.readWhole(engine, d.rawText, (k, n) => msg(n > 1 ? `The AI is reading the whole CV (part ${k} of ${n}). This can take a minute or two…` : 'The AI is reading the whole CV. This can take a minute or two…')); }
+    catch (e) { working(false); free(); if (stopped) return; msg('The AI stopped with an error: ' + (e && e.message ? e.message : e)); return; }
+    working(false); free();
+    if (!box.isConnected || stopped) return;
+    doneMsg(applyAi(r, ['personal', 'experience', 'education']), t0, true);
+  };
+  // One section: the button next to a heading. The AI reads only that part of the CV and fills only those boxes.
+  const SEC_LABEL = { personal: 'personal details', experience: 'work experience', education: 'education', training: 'training' };
+  const runSection = async (sec, btn) => {
+    lockAi(true); $('#aiWholeGo').disabled = true; if ($('#aiGo')) $('#aiGo').disabled = true;
+    const label = btn.textContent; btn.textContent = 'AI is reading…';
+    const free = () => { lockAi(false); btn.textContent = label; $('#aiWholeGo').disabled = false; if ($('#aiGo')) $('#aiGo').disabled = false; };
+    stopped = false; working(true);
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    let engine, r;
+    try { engine = await startEngine(); } catch (e) { working(false); free(); if (stopped) return; msg('The AI could not start on this computer: ' + (e && e.message ? e.message : e)); return; }
+    const t0 = Date.now();
+    try { r = await CVAI.readSection(engine, d.rawText, sec, (k, n) => msg(`The AI is reading the ${SEC_LABEL[sec]}${n > 1 ? ` (part ${k} of ${n})` : ''}…`)); }
+    catch (e) { working(false); free(); if (stopped) return; msg('The AI stopped with an error: ' + (e && e.message ? e.message : e)); return; }
+    working(false); free();
+    if (!box.isConnected || stopped) return;
+    doneMsg(applyAi(r, [sec]), t0, sec !== 'personal');
+    if (r.whole && sec !== 'personal') { const m = $('#aiMsg'); if (m) m.textContent += ` (No "${SEC_LABEL[sec]}" heading was found, so the AI read the whole CV for it.)`; }
+  };
+  $$('.aisec', form).forEach((b) => { b.onclick = () => runSection(b.dataset.sec, b); });
   if ($('#aiGo')) $('#aiGo').onclick = run;
   $('#aiWholeGo').onclick = runWhole;
-  if (auto && targets.length) run();
+  // Automatic check. It waits a moment (so paging quickly through records doesn't start it on each one) and
+  // waits until no files are being read, so the AI and the file reading never load the computer at the same time.
+  if (auto && targets.length) {
+    msg(`The AI will check the ${targets.length} unsure field(s) in a moment…`);
+    await new Promise((r) => setTimeout(r, 1500));
+    while (box.isConnected && Q.running) { msg('The AI will check the unsure fields once the files have finished reading…'); await new Promise((r) => setTimeout(r, 3000)); }
+    if (box.isConnected && !$('#aiGo').disabled) run();
+  }
 }
 function viewProfile(main, id) {
   const d = S.cvs.get(id);
