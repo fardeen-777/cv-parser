@@ -16,9 +16,9 @@ const nowStr = () => { const d = new Date(); const p = (n) => String(n).padStart
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const STATUS = { fully_completed: 'Fully completed', partially_completed: 'Partially completed', difficult_to_read: 'Difficult to read' };
-const FIELDS = { name: 'Name', father: "Father's name", email: 'Email', phone: 'Phone', address: 'Address', dob: 'Date of birth / age', experience: 'Work experience', education: 'Education', skills: 'Skills', nid: 'NID number', district: 'District (permanent)', upazila: 'Thana/Upazila (permanent)', training: 'Training' };
+const FIELDS = { name: 'Name', father: "Father's name", email: 'Email', phone: 'Phone', address: 'Address', dob: 'Date of birth / age', experience: 'Work experience', education: 'Education', skills: 'Skills', nid: 'NID number', district: 'District (permanent)', thana: 'Thana (permanent)', upazila: 'Upazila (permanent)', training: 'Training' };
 // Not every CV gives these, so they can be filtered on but do not stop a record counting as fully completed.
-const OPTIONAL_FIELDS = ['father', 'skills', 'nid', 'district', 'upazila', 'training'];
+const OPTIONAL_FIELDS = ['father', 'skills', 'nid', 'district', 'thana', 'upazila', 'training'];
 const IMG_EXT = ['jpg', 'jpeg', 'png', 'bmp', 'webp', 'gif', 'jfif'];
 const SUPPORTED = ['pdf', 'docx', 'txt', ...IMG_EXT];
 const extOf = (n) => (n.split('.').pop() || '').toLowerCase();
@@ -53,12 +53,12 @@ function parseDobInput(v) {
   if (!mo || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d || y < 1930 || dt > new Date()) return null;
   return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
-// Age in years and months from the date of birth ('29 yrs 4 mos'), else the age typed in.
+// Age in years and months from the date of birth ('29 years and 4 months'), else the age typed in.
 function ageOf(c) {
   const a = CVRules.ageYm(c.dob || '');
   if (a) return a;
   const t = (c.age || '').trim();
-  return /^\d{1,2}$/.test(t) ? t + ' yrs' : t;
+  return /^\d{1,2}$/.test(t) ? t + ' years' : t;
 }
 const period = (e) => { const s = (e.start || '').trim(), n = (e.end || '').trim(); return s && n ? `${s} – ${n}` : (s || n); };
 const jobLength = (e) => { const [n, exact] = CVRules.jobMonths(e.start, e.end); return n ? CVRules.ymText(n, !exact) : ''; };
@@ -78,7 +78,7 @@ function missingFields(c) {
   if (!(c.education || []).length) m.push('education');
   if (!(c.father || '').trim()) m.push('father');
   if (!(c.skills || []).length) m.push('skills');
-  for (const f of ['nid', 'district', 'upazila']) if (!(c[f] || '').trim()) m.push(f);
+  for (const f of ['nid', 'district', 'thana', 'upazila']) if (!(c[f] || '').trim()) m.push(f);
   if (!(c.training || []).length) m.push('training');
   return m;
 }
@@ -421,7 +421,7 @@ async function readFile(blob, name, progress) {
 function buildCand(res) {
   const c = { review: {}, notes: [...res.notes] };
   c.skills = (res.fields.skills || {}).value || [];
-  for (const k of ['name', 'father', 'email', 'phone', 'address', 'dob', 'age', 'nid', 'district', 'upazila']) {
+  for (const k of ['name', 'father', 'email', 'phone', 'address', 'dob', 'age', 'nid', 'district', 'thana', 'upazila']) {
     const it = res.fields[k] || {};
     c[k] = it.value || '';
     if (!c[k] && it.reason) c.review[k] = { suggestion: it.suggestion || '', reason: it.reason };
@@ -547,9 +547,9 @@ async function save(filename, data) {
   try { await S.downloads.save({ filename, data }); }
   catch (e) { if (e && e.code !== 'declined') toast('Could not save the file' + (e.message ? ': ' + e.message : '.')); }
 }
-const COLS = ['#', 'Name', "Father's name", 'Email', 'Phone', 'NID number', 'Address', 'District (permanent)', 'Thana/Upazila (permanent)', 'Date of birth', 'Age', 'Total experience', 'Work experience', 'Education', 'Training', 'Skills', 'Status', 'Missing fields', 'Open questions', 'Source file', 'Batch'];
+const COLS = ['#', 'Name', "Father's name", 'Email', 'Phone', 'NID number', 'Address', 'District (permanent)', 'Thana (permanent)', 'Upazila (permanent)', 'Date of birth', 'Age', 'Total experience', 'Work experience', 'Education', 'Training', 'Skills', 'Status', 'Missing fields', 'Open questions', 'Source file', 'Batch'];
 function rowsFor(docs) {
-  return docs.map((d, i) => { const c = d.cand || {}; return [i + 1, c.name || '', c.father || '', c.email || '', c.phone || '', c.nid || '', c.address || '', c.district || '', c.upazila || '', fmtDob(c.dob), ageOf(c), totalExp(c), expLines(c).join('\n'), eduLines(c).join('\n'), trainingLines(c).join('\n'), (c.skills || []).join('\n'), STATUS[d.status] || '', missingFields(c).map((m) => FIELDS[m]).join(', '), questions(c).length, d.fileName, (S.batches.get(d.batchId) || {}).name || '']; });
+  return docs.map((d, i) => { const c = d.cand || {}; return [i + 1, c.name || '', c.father || '', c.email || '', c.phone || '', c.nid || '', c.address || '', c.district || '', c.thana || '', c.upazila || '', fmtDob(c.dob), ageOf(c), totalExp(c), expLines(c).join('\n'), eduLines(c).join('\n'), trainingLines(c).join('\n'), (c.skills || []).join('\n'), STATUS[d.status] || '', missingFields(c).map((m) => FIELDS[m]).join(', '), questions(c).length, d.fileName, (S.batches.get(d.batchId) || {}).name || '']; });
 }
 const safeName = (s) => (s || 'export').replace(/[^\w\- ]+/g, '_').trim().replace(/\s+/g, '_').slice(0, 80) || 'export';
 function exportXlsx(docs, name) {
@@ -584,7 +584,8 @@ function drawProfile(pdf, d, s, dry) {
   if (c.father) kv("Father's name", c.father);
   kv('Date of birth', fmtDob(c.dob), 'Age', age);
   kv('Address', c.address);
-  kv('District', c.district, 'Thana/Upazila', c.upazila);
+  kv('District', c.district, 'Thana', c.thana);
+  kv('Upazila', c.upazila);
   kv('Email', c.email, 'Phone', c.phone);
   if (c.nid) kv('NID number', c.nid);
   const tot = totalExp(c);
@@ -758,9 +759,9 @@ function viewBatch(main, id) {
   <div class="head"><div><h1>${esc(b.name)}</h1><p class="muted" style="margin:0">${s.total} file(s) · uploaded ${esc(b.createdAt)}</p></div>
   <div class="actions"><button id="xX">Download Excel</button><button id="xC">Download CSV</button><button id="xP">All profiles (PDF)</button><button class="danger" id="xD">Delete batch</button></div></div>
   ${resumeBox(id)}
-  <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>Name</th><th>Father's name</th><th>Email</th><th>Phone</th><th>NID</th><th>Address</th><th>District / thana</th><th>DOB / age</th><th>Work experience</th><th>Education</th><th>Training</th><th>Skills</th><th>Status</th><th>Questions</th><th>File</th></tr></thead><tbody>
-  ${(S.navList = docs.map((x) => x.id), '')}${docs.map((d, i) => { const c = d.cand || {}; const nq = questions(c).length; return `<tr><td>${i + 1}</td><td class="nm"><a href="#cv-${esc(d.id)}">${esc(c.name || '(no name)')}</a></td><td>${esc(c.father)}</td><td>${esc(c.email)}</td><td class="nowrap">${esc(c.phone)}</td><td class="nowrap">${esc(c.nid)}</td><td class="addr">${esc(c.address)}</td><td>${esc(c.district)}${c.upazila ? `<br><span class="muted">${esc(c.upazila)}</span>` : ''}</td><td class="nowrap">${esc(fmtDob(c.dob))}${ageOf(c) ? `<br><span class="muted">${esc(ageOf(c))}</span>` : ''}</td><td class="list">${totalExp(c) ? `<div><b>Total: ${esc(totalExp(c))}</b></div>` : ''}${expLines(c).map((l) => `<div>${esc(l)}</div>`).join('')}</td><td class="list">${eduLines(c).map((l) => `<div>${esc(l)}</div>`).join('')}</td><td class="list small">${trainingLines(c).map((l) => `<div>${esc(l)}</div>`).join('')}</td><td class="list small">${(c.skills || []).map((l) => `<div>${esc(l)}</div>`).join('')}</td><td>${badge(d.status)}</td><td>${nq ? `<a class="badge b-q" href="#cv-${esc(d.id)}">${nq} to answer</a>` : ''}</td><td class="small">${esc(d.fileName)}<br><span class="muted">${esc(methodLabel(d))}</span></td></tr>`; }).join('')}
-  ${pending.map((p) => `<tr><td></td><td colspan="10" class="muted">${Q.current === p ? 'Reading now…' : 'Waiting in queue…'}</td><td><span class="badge b-wait">${Q.current === p ? 'Reading' : 'Waiting'}</span></td><td></td><td class="small">${esc(p.name)}</td></tr>`).join('')}
+  <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>Name</th><th>Father's name</th><th>Email</th><th>Phone</th><th>NID</th><th>Address</th><th>District</th><th>Thana</th><th>Upazila</th><th>DOB / age</th><th>Work experience</th><th>Education</th><th>Training</th><th>Skills</th><th>Status</th><th>Questions</th><th>File</th></tr></thead><tbody>
+  ${(S.navList = docs.map((x) => x.id), '')}${docs.map((d, i) => { const c = d.cand || {}; const nq = questions(c).length; return `<tr><td>${i + 1}</td><td class="nm"><a href="#cv-${esc(d.id)}">${esc(c.name || '(no name)')}</a></td><td>${esc(c.father)}</td><td>${esc(c.email)}</td><td class="nowrap">${esc(c.phone)}</td><td class="nowrap">${esc(c.nid)}</td><td class="addr">${esc(c.address)}</td><td>${esc(c.district)}</td><td>${esc(c.thana)}</td><td>${esc(c.upazila)}</td><td class="nowrap">${esc(fmtDob(c.dob))}${ageOf(c) ? `<br><span class="muted">${esc(ageOf(c))}</span>` : ''}</td><td class="list">${totalExp(c) ? `<div><b>Total: ${esc(totalExp(c))}</b></div>` : ''}${expLines(c).map((l) => `<div>${esc(l)}</div>`).join('')}</td><td class="list">${eduLines(c).map((l) => `<div>${esc(l)}</div>`).join('')}</td><td class="list small">${trainingLines(c).map((l) => `<div>${esc(l)}</div>`).join('')}</td><td class="list small">${(c.skills || []).map((l) => `<div>${esc(l)}</div>`).join('')}</td><td>${badge(d.status)}</td><td>${nq ? `<a class="badge b-q" href="#cv-${esc(d.id)}">${nq} to answer</a>` : ''}</td><td class="small">${esc(d.fileName)}<br><span class="muted">${esc(methodLabel(d))}</span></td></tr>`; }).join('')}
+  ${pending.map((p) => `<tr><td></td><td colspan="14" class="muted">${Q.current === p ? 'Reading now…' : 'Waiting in queue…'}</td><td><span class="badge b-wait">${Q.current === p ? 'Reading' : 'Waiting'}</span></td><td></td><td class="small">${esc(p.name)}</td></tr>`).join('')}
   </tbody></table></div>`;
   $('#xX').onclick = () => exportXlsx(docs, b.name);
   $('#xC').onclick = () => exportCsv(docs, b.name);
@@ -919,7 +920,7 @@ function viewCv(main, id) {
   <div class="split">
   <form class="card" id="cvForm" data-dirty="0">
     <h2>Candidate details</h2>
-    ${fld('name', 'Full name', 'text')}${fld('father', "Father's name", 'text')}${fld('email', 'Email', 'text')}${fld('phone', 'Phone', 'text')}${fld('nid', 'NID number', 'text')}${fld('address', 'Address', 'ta')}${fld('district', 'District (permanent address)', 'text')}${fld('upazila', 'Thana / Upazila (permanent address)', 'text')}${fld('dob', 'Date of birth (DD/MM/YYYY)', 'text', isoToDmy(c.dob), 'placeholder="DD/MM/YYYY" inputmode="numeric"')}${fld('age', 'Age', 'text', ageOf(c), c.dob ? 'readonly title="Worked out from the date of birth"' : 'placeholder="Only if there is no date of birth"')}
+    ${fld('name', 'Full name', 'text')}${fld('father', "Father's name", 'text')}${fld('email', 'Email', 'text')}${fld('phone', 'Phone', 'text')}${fld('nid', 'NID number', 'text')}${fld('address', 'Address', 'ta')}${fld('district', 'District (permanent address)', 'text')}${fld('thana', 'Thana (permanent address)', 'text')}${fld('upazila', 'Upazila (permanent address)', 'text')}${fld('dob', 'Date of birth (DD/MM/YYYY)', 'text', isoToDmy(c.dob), 'placeholder="DD/MM/YYYY" inputmode="numeric"')}${fld('age', 'Age', 'text', ageOf(c), c.dob ? 'readonly title="Worked out from the date of birth"' : 'placeholder="Only if there is no date of birth"')}
     <div class="field"><label for="f_skills">Skills (one per line)</label><textarea id="f_skills" rows="${Math.min(10, Math.max(3, (c.skills || []).length + 1))}">${esc((c.skills || []).join('\n'))}</textarea></div>
     <h3>Work experience${totalExp(c) ? ` <span class="muted small" style="text-transform:none;letter-spacing:0">· ${esc(totalExp(c))} in total</span>` : ''}</h3>${sec('experience')}
     <label class="chk"><input type="checkbox" id="noexp" ${c.noExperience ? 'checked' : ''}> No work experience (fresher)</label>
@@ -939,7 +940,7 @@ function viewCv(main, id) {
   $$('[data-fill]').forEach((bt) => { bt.onclick = () => { const el = document.getElementById(bt.dataset.fill); if (!el) return; el.value = el.id === 'f_dob' ? isoToDmy(bt.dataset.val) : bt.dataset.val; if (el.id === 'f_dob') el.dispatchEvent(new Event('input', { bubbles: true })); el.closest('.field').classList.add('answered'); form.dataset.dirty = '1'; el.focus(); }; });
   // Editing the address re-reads the district and thana/upazila of the permanent address. A box the user typed in
   // themselves is never overwritten; a near match is only offered as a suggestion.
-  const placeEls = { district: $('#f_district'), upazila: $('#f_upazila') };
+  const placeEls = { district: $('#f_district'), thana: $('#f_thana'), upazila: $('#f_upazila') };
   for (const el of Object.values(placeEls)) el.addEventListener('input', () => { el.dataset.manual = el.value.trim() ? '1' : ''; });
   $('#f_address').addEventListener('input', () => {
     const v = $('#f_address').value;
@@ -982,7 +983,7 @@ function viewCv(main, id) {
   form.onsubmit = async (e) => {
     e.preventDefault();
     const nc = { ...c, review: {}, edited: true };
-    for (const k of ['name', 'father', 'email', 'phone', 'address', 'age', 'nid', 'district', 'upazila']) nc[k] = $('#f_' + k).value.trim();
+    for (const k of ['name', 'father', 'email', 'phone', 'address', 'age', 'nid', 'district', 'thana', 'upazila']) nc[k] = $('#f_' + k).value.trim();
     const iso = parseDobInput($('#f_dob').value);
     if (iso === null) { toast('The date of birth is not a real date. Use DD/MM/YYYY, for example 01/07/1993.'); $('#f_dob').focus(); return; }
     nc.dob = iso; if (iso) nc.age = '';
@@ -1132,7 +1133,7 @@ function viewProfile(main, id) {
   const c = d.cand || {}; const age = ageOf(c);
   main.innerHTML = `<div class="head" style="max-width:794px;margin:0 auto 14px"><a href="#cv-${esc(id)}">← Back to record</a><button id="pp">Download PDF</button></div>
   <article class="page"><h1>${esc(c.name || 'Name not provided')}</h1><p class="contact">${esc([c.email, c.phone].filter(Boolean).join('   |   '))}</p>
-  <h4>Personal details</h4><table>${c.father ? `<tr><th>Father's name</th><td colspan="3">${esc(c.father)}</td></tr>` : ''}<tr><th>Date of birth</th><td>${esc(fmtDob(c.dob) || '—')}</td><th>Age</th><td>${esc(age || '—')}</td></tr><tr><th>Address</th><td colspan="3">${esc(c.address || '—')}</td></tr><tr><th>District</th><td>${esc(c.district || '—')}</td><th>Thana/Upazila</th><td>${esc(c.upazila || '—')}</td></tr><tr><th>Email</th><td>${esc(c.email || '—')}</td><th>Phone</th><td>${esc(c.phone || '—')}</td></tr>${c.nid ? `<tr><th>NID number</th><td colspan="3">${esc(c.nid)}</td></tr>` : ''}</table>
+  <h4>Personal details</h4><table>${c.father ? `<tr><th>Father's name</th><td colspan="3">${esc(c.father)}</td></tr>` : ''}<tr><th>Date of birth</th><td>${esc(fmtDob(c.dob) || '—')}</td><th>Age</th><td>${esc(age || '—')}</td></tr><tr><th>Address</th><td colspan="3">${esc(c.address || '—')}</td></tr><tr><th>District</th><td>${esc(c.district || '—')}</td><th>Thana</th><td>${esc(c.thana || '—')}</td></tr><tr><th>Upazila</th><td colspan="3">${esc(c.upazila || '—')}</td></tr><tr><th>Email</th><td>${esc(c.email || '—')}</td><th>Phone</th><td>${esc(c.phone || '—')}</td></tr>${c.nid ? `<tr><th>NID number</th><td colspan="3">${esc(c.nid)}</td></tr>` : ''}</table>
   <h4>Work experience${totalExp(c) ? ` <span class="mut" style="font-weight:normal;text-transform:none">(${esc(totalExp(c))} in total)</span>` : ''}</h4>${(c.experience || []).map((e) => `<div class="job"><div><b>${esc(e.organisation || 'Organisation not provided')}</b>${e.position ? `<div class="mut">${esc(e.position)}</div>` : ''}</div><div class="when">${esc(period(e))}${jobLength(e) ? `<div class="mut">${esc(jobLength(e))}</div>` : ''}</div></div>`).join('') || `<p class="mut">${c.noExperience ? 'No work experience (fresher)' : 'Not provided'}</p>`}
   <h4>Education</h4>${(c.education || []).length ? `<table><thead><tr><th>Degree / exam</th><th>Institution</th><th>Result</th><th>Year</th></tr></thead><tbody>${c.education.map((e) => `<tr><td><b>${esc(e.degree || '—')}</b></td><td>${esc(e.institution || '—')}</td><td>${esc(e.result || '—')}</td><td>${esc(period(e) || '—')}</td></tr>`).join('')}</tbody></table>` : '<p class="mut">Not provided</p>'}
   ${(c.training || []).length ? `<h4>Training</h4>${c.training.map((e) => `<div class="job"><div><b>${esc(e.title || 'Training')}</b>${[e.institute, e.topic].filter(Boolean).length ? `<div class="mut">${esc([e.institute, e.topic].filter(Boolean).join(' — '))}</div>` : ''}</div><div class="when">${esc([period(e), e.duration].filter(Boolean).join(', '))}</div></div>`).join('')}` : ''}
