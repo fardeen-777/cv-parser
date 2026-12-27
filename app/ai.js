@@ -99,7 +99,7 @@
       case 'phone': return around(L, (l) => (l.replace(/\D/g, '').length >= 10) || /phone|mobile|cell|contact|মোবাইল/i.test(l), 0, 0, 10);
       case 'father': return around(L, (l) => /father|পিতা/i.test(l), 0, 1, 6);
       case 'dob': return around(L, (l) => /birth|\bd\.?o\.?b\b|জন্ম/i.test(l), 0, 1, 6);
-      case 'address': return around(L, (l) => /address|vill|village|road|house|thana|upazila|district|post\s*office|p\.?o\.?\b|ঠিকানা|গ্রাম/i.test(l), 0, 2, 12);
+      case 'address': { const h = (t.hint || '').toLowerCase().slice(0, 25); return around(L, (l) => /address|vill|village|road|house|thana|upazila|district|post\s*office|p\.?o\.?\b|ঠিকানা|গ্রাম/i.test(l) || (h.length > 3 && l.toLowerCase().includes(h)), 0, 4, 14); }
       case 'job': {
         const keys = [t.row.position, t.row.organisation].filter((x) => x && x.length > 2).map((x) => x.toLowerCase());
         const y = yearOf(t.row.start) || yearOf(t.row.end);
