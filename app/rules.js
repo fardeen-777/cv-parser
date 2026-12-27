@@ -1115,6 +1115,33 @@
   }
   // A cell that is only a field label ("Name of Institution", "Board/ University"), with its value in the next cell.
   const EDU_LABEL_ONLY_RE = /^\s*(?:exam(?:ination)?\s*title|degree|name\s+of\s+(?:the\s+)?(?:institution|institute|school|college)|institution|institute|board\W*\s*university|university\W*\s*board|board|university|result|grade|c?gpa|passing\s+year|year\s+of\s+passing|group|major|subject|concentration(?:\/major)?|department|session|duration)\s*[:;\-]?\s*$/i;
+  // The major / group / subject written inside the degree name: "BSS in Economics", "HSC (Science)",
+  // "Higher Secondary Certificate - Science", "BBA (Marketing, Minor: HRM)". An abbreviation in brackets
+  // ("Bachelor of Business Administration (BBA)", "(Hons.)") stays part of the degree.
+  function splitMajor(degree, institution) {
+    let d = (degree || '').replace(/\(\s*(?:passing\s+year|year\s+of\s+passing|year|result|session)\b[^()]*\)/gi, ' ').replace(/\(\s*s\s*\)/gi, '').replace(/\s+(?:passing\s+year|year\s+of\s+passing)\s*$/i, '').replace(/\s+/g, ' ').replace(/[\s,;:—–-]+$/, '').trim();
+    let inst = institution || '', major = '';
+    const isAbbr = (x) => /^(?:[A-Z][A-Za-z]{0,3}\.?\s*){1,6}$/.test(x.trim()) && x.replace(/[^A-Za-z]/g, '').length <= 7 && !GROUP_WORDS.has(x.trim().toLowerCase()) || /^(?:hons?\.?|honou?rs|pass(?:\s+course)?)$/i.test(x.trim());
+    // "(..., Major: Water Resources Engineering)"
+    let m = d.match(/\bmajor(?:ing)?\s*(?:in|:)\s*([^,;()]+)/i);
+    if (m) major = m[1].trim();
+    // bracketed parts that are not abbreviations
+    const br = [...d.matchAll(/\(([^()]*)\)/g)].map((x) => x[1].trim()).filter((x) => x && !isAbbr(x));
+    m = d.match(/^(.*?\S)\s+in\s+(.+)$/i);
+    if (m && hasDegree(m[1])) { d = m[1].trim(); if (!major) major = m[2].replace(/^\((.*)\)$/, '$1').trim(); }
+    else if ((m = d.match(/^(.*?\S)\s+[-–—]\s+(.+)$/)) && hasDegree(m[1]) && !hasDegree(m[2])) { d = m[1].trim(); if (!major) major = m[2].trim(); }
+    else if ((m = d.match(/^(.*\S)\s+(science|arts|commerce|humanities|business studies|vocational)$/i)) && hasDegree(m[1]) && /\b(?:s\.?\s?s\.?\s?c|h\.?\s?s\.?\s?c|j\.?s\.?c|dakhil|alim|certificate|secondary|o\s*levels?|a\s*levels?)\.?$/i.test(m[1])) { d = m[1].trim(); if (!major) major = m[2]; }
+    else if (br.length && hasDegree(d.replace(/\([^()]*\)/g, ' '))) {
+      if (!major) major = br.join(', ');
+      for (const b of br) d = d.replace(`(${b})`, ' ');
+    }
+    d = d.replace(/\(\s*\)/g, ' ').replace(/\s+/g, ' ').replace(/[\s,;:—–-]+$/, '').trim();
+    major = major.replace(/\s+/g, ' ').replace(/^[\s,;:—–-]+|[\s,;:—–-]+$/g, '').trim();
+    // "Business Studies — Ideal Commerce College": the group was written in front of the institution
+    if ((m = inst.match(/^(.{3,40}?)\s+[—–-]\s+(.+)$/)) && GROUP_WORDS.has(m[1].toLowerCase())) { if (!major) major = m[1]; inst = m[2]; }
+    inst = inst.replace(/\s*[—–-]\s*in both$/i, '');
+    return { degree: d || degree, major, institution: inst };
+  }
   function extractEducation(lines) {
     const isHeaderRow = (l) => {
       const toks = (l.toLowerCase().match(/[a-z][a-z.]*/g) || []).map((t) => stripChars(t, '.'));
@@ -1177,7 +1204,7 @@
         if (isLabelOnly(cells[k]) && k + 1 < cells.length && !isLabelOnly(cells[k + 1])) { merged.push(stripChars(cells[k], ' :;-') + ': ' + cells[k + 1]); k++; continue; }
         merged.push(cells[k]);
       }
-      const unknown = []; let group = '';
+      const unknown = []; let group = '', board = '';
       for (const c of merged) {
         if (isLabelOnly(c)) continue;
         const lab = c.match(labelRx);
@@ -1188,7 +1215,7 @@
         if (!v || !/[A-Za-z]/.test(v)) continue;
         const st = (...p) => p.some((x) => label.startsWith(x));
         if (st('result', 'grade', 'gpa', 'cgpa', 'passing', 'pas', 'year', 'duration', 'achievement', 'session')) continue;
-        if (st('board') || (BOARD_RE.test(v) && !INST_KW.test(v))) continue;
+        if (st('board') || (BOARD_RE.test(v) && !INST_KW.test(v))) { board = board || v; continue; }
         if (st('group', 'major', 'subject', 'concentration', 'department')) { group = group || v; continue; }
         if (st('exam', 'degree', 'level', 'qualification') || (hasDegree(v) && !instOutsideDegree(v))) { if (!e.degree) e.degree = v; continue; }
         if (st('institut', 'universit', 'school', 'college', 'name of') || INST_KW.test(v)) { if (!e.institution) e.institution = v.includes(',') ? stripTrailingLocation(v) : v; continue; }
@@ -1196,7 +1223,10 @@
         if (isLocationOnly(v) || v.split(' ').length > 14) continue;
         unknown.push(v);
       }
-      if (group && e.degree && !e.degree.toLowerCase().includes(group.toLowerCase())) e.degree = `${e.degree} (${group})`;
+      e.major = '';
+      Object.assign(e, splitMajor(e.degree, e.institution));
+      if (group && !e.degree.toLowerCase().includes(group.toLowerCase()) && !e.major.toLowerCase().includes(group.toLowerCase())) e.major = e.major ? `${e.major} (${group})` : group;
+      if (!e.institution && board) e.institution = board;
       if (!e.institution) {
         e.review.institution = unknown.length
           ? review(unknown[0], 'Could not confirm this is the institution name. Please check.')
@@ -1295,6 +1325,6 @@
     return res;
   }
 
-  const api = { extract, parseDob, normPeriodToken, ymText, jobMonths, totalMonths, ageYm };
+  const api = { extract, parseDob, normPeriodToken, ymText, jobMonths, totalMonths, ageYm, splitMajor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CVRules = api;
 })(typeof self !== 'undefined' ? self : this);
