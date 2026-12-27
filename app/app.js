@@ -1010,7 +1010,7 @@ function viewCv(main, id) {
 const AI_FIELDS = ['name', 'email', 'phone', 'father', 'dob', 'address'];
 function aiTargets(c, qs, miss) {
   const t = [];
-  for (const k of AI_FIELDS) if (qs.has('top:' + k) || miss.includes(k)) t.push({ kind: k, field: k, el: () => document.getElementById('f_' + k), label: FIELDS[k] || k });
+  for (const k of AI_FIELDS) if (qs.has('top:' + k) || miss.includes(k)) t.push({ kind: k, field: k, hint: (qs.get('top:' + k) || {}).suggestion || '', el: () => document.getElementById('f_' + k), label: FIELDS[k] || k });
   (c.experience || []).forEach((e, i) => {
     for (const f of ['organisation', 'position']) if (!e[f]) t.push({ kind: 'job', field: f, row: e, el: () => { const r = $$('[data-exp]')[i]; return r && $(`[data-k="${f}"]`, r); }, label: `job ${i + 1} ${f}` });
   });
@@ -1075,13 +1075,22 @@ async function mountAiCheck(d, c, qs, miss, form, rows) {
       if (el.value.trim()) continue; // the admin already typed something
       found++;
       const field = el.closest('.field');
+      // Address: the AI's answer goes straight into the box (user rule 2026-12-27); the admin checks it before Save.
+      if (t.kind === 'address') {
+        el.value = fill; el.dispatchEvent(new Event('input', { bubbles: true }));
+        field.classList.add('aifill', 'answered'); form.dataset.dirty = '1';
+        field.insertAdjacentHTML('beforeend', '<div class="muted small aiold">Filled in by the AI. Check it against the original. <button type="button" class="tiny">Clear</button></div>');
+        const note = field.lastElementChild;
+        $('button', note).onclick = () => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); field.classList.remove('aifill', 'answered'); note.remove(); };
+        continue;
+      }
       field.insertAdjacentHTML('beforeend', `<div class="ask aisug"><i>AI</i><div>AI suggestion: <b>${esc(fill)}</b> <button type="button" class="tiny">Use this</button> <span class="muted small">Check it against the original.</span></div></div>`);
       const sug = field.lastElementChild;
       $('button', sug).onclick = () => { el.value = fill; el.dispatchEvent(new Event('input', { bubbles: true })); field.classList.add('answered'); form.dataset.dirty = '1'; sug.hidden = true; el.focus(); };
     }
     working(false);
     if (bt) bt.disabled = false;
-    msg(found ? `Done. The AI found ${found} of ${targets.length}. Its suggestions are marked "AI" below. Press "Use this" to accept one, then Save.` : 'Done. The AI could not find these in the CV either. Please fill them in from the original file.');
+    msg(found ? `Done. The AI found ${found} of ${targets.length}. Its suggestions are marked "AI" below (an address is filled in straight away, with a purple edge). Press "Use this" to accept one, then Save.` : 'Done. The AI could not find these in the CV either. Please fill them in from the original file.');
   };
   const startEngine = async () => {
     msg(CVAI.isLoaded() ? 'Starting the AI…' : `Loading the AI model. The first time this downloads ${CVAI.sizes[CVAI.size()].size}; after that it starts in a few seconds.`);

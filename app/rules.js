@@ -112,10 +112,10 @@
       const key = headingKey(m ? m[1] : raw), w = key.split(' ');
       if (key && w.length <= 6 && !(m && m[2].trim()) && !/\d/.test(raw) &&
           (/^(?:experience|experiences|employment|employing)$/.test(w[w.length - 1]) || /^(?:employment|employing)$/.test(w[0]) || /^(?:work|job|career|employment) (?:history|record|records|details)$/.test(w.slice(-2).join(' '))) &&
-          !/\b(?:total|years?|volunteer\w*|project|projects|research|leadership|extra|curricular|countries|area|summary\s+of\s+skills|international|of\s+work)\b/.test(key) &&
+          !/\b(?:total|years?|volunteer\w*|project|projects|research|leadership|extra|curricular|countries|area|summary\s+of\s+skills|international|of\s+work|education|educational|academic)\b/.test(key) &&
           (raw === raw.toUpperCase() || w.length <= 4)) return ['experience', ''];
       if (key && w.length <= 5 && !(m && m[2].trim()) && !/\d/.test(raw) && !/[.,]$/.test(raw.trim())) {
-        if (/^(?:education|educational|academic)\b/.test(key) && !/scholarship|award|achievement|honou?r|prize/.test(key.replace(/^education and \w+$/, 'education')) && (/^education and \w+$/.test(key) || /\b(?:qualifications?|background|records?|details|history|profile|information|credentials)$/.test(key))) return ['education', ''];
+        if (/^(?:education|educational|academic)\b/.test(key) && !/scholarship|award|achievement|honou?r|prize/.test(key.replace(/^education and \w+$/, 'education')) && (/^education and \w+$/.test(key) || /\b(?:qualifications?|background|records?|details|history|profile|information|credentials|experiences?)$/.test(key))) return ['education', ''];
         if (/^(?:projects|initiatives|recognition|recognitions|awards|achievements|publications|certifications|activities|interests|references|referees|languages|hobbies|memberships|volunteering|leadership|management)$/.test(w[w.length - 1]) &&
             (raw === raw.toUpperCase() || /^(?:selected|other|additional|key|major|notable|extra|co|honors|honours|leadership)$/.test(w[0]))) return ['other', ''];
       }
@@ -860,6 +860,8 @@
   // These are lengths, never a job title or an organisation.
   const DUR_SRC = '\\d+(?:\\.\\d+)?\\+?\\s*(?:years?|yrs?|year\\(s\\)|months?|mos?|month\\(s\\))';
   const TOTAL_EXP_RE = new RegExp(`^\\W*(?:total\\s+)?(?:(?:year|years|yrs|length)\\s+of\\s+)?(?:work(?:ing)?\\s+|job\\s+|professional\\s+|relevant\\s+)?(?:experience|exp\\.?|service|total|duration|period|tenure)(?:\\s+(?:in|of)\\s+years)?\\s*[:;\\-–=]?\\s*(?:about\\s+|over\\s+|more\\s+than\\s+)?${DUR_SRC}(?:\\s*(?:and\\s*)?${DUR_SRC})?\\W*(?:\\s+(?:in|of|as|at)\\b.*)?$`, 'i');
+  // "(Full-time)", "- Contractual", "(Part time)" after an organisation name
+  const EMP_TYPE_RE = /\s*[-–—,]?\s*\(?\s*(?:full[\s-]*time|part[\s-]*time|contractual|contract(?:\s+basis)?|internship|remote|hybrid|on[\s-]?site|freelance|temporary|permanent|honorary)\s*\)?\s*$/i;
   const DUR_ONLY_RE = new RegExp(`^\\W*(?:about\\s+)?${DUR_SRC}(?:\\s*(?:and\\s*)?${DUR_SRC})?\\W*$`, 'i');
   // Table header rows: "Name of Organization   Designation   Duration"
   const JOB_HEAD_WORDS = set('sl|no|s/n|serial|name|of|the|organization|organisation|organizations|organisations|company|employer|institution|office|designation|position|post|job|title|role|duration|period|from|to|tenure|year|years|date|dates|joining|leaving|responsibilities|responsibility|duties|department|dept|location|address|and|total|experience|remarks|working|area|nature|work|service|length');
@@ -930,9 +932,15 @@
     const joined = [];
     // Names broken over lines: "Institute of Research, Innovation," + "Incubation and Commercialization (IRIIC)"; "Project Coordinator at" + "ACME"
     for (const l of linesIn) {
+      // "(BYLC)" on its own line finishes the organisation name above it
+      if (/^\(\s*[A-Z][A-Za-z&.]{1,10}\s*\)$/.test(l.trim())) {
+        let k = joined.length - 1;
+        while (k >= 0 && !joined[k].trim()) k--;
+        if (k >= 0 && !anchor(l) && joined[k].trim().split(/\s+/).length <= 14 && !/\)\s*$/.test(joined[k])) { joined[k] = joined[k].replace(/\s+$/, '') + ' ' + l.trim(); continue; }
+      }
       const prev = joined.length ? joined[joined.length - 1] : '';
       if (prev.trim() && l.trim() && /(?:,|\bat)\s*$/.test(prev) && prev.trim().split(/\s+/).length <= 8 && l.trim().split(/\s+/).length <= 8 && !anchor(l) && !anchor(prev) && !isSymbolBullet(l)) joined[joined.length - 1] = prev.replace(/\s+$/, '') + ' ' + l.trim();
-      else { const row = tableRow(l); joined.push(...orgPos, row); }
+      else { const row = tableRow(l.replace(new RegExp(`(${YEAR}|${PRESENT})(?=[A-Z][a-z])`, 'g'), '$1  ')); joined.push(...orgPos, row); }
     }
     for (const l of joined) {
       const t = norm(l);
@@ -944,7 +952,24 @@
       lines.push(l);
     }
     const kindOf = (t) => (isOrgAcronym(t) ? 'org' : classifyJobPart(t));
-    const cleanOrg = (s) => stripTrailingLocation(s.replace(/\s*[·•]\s*[^·•]+$/, (m) => (isLocationOnly(m.replace(/[·•]/g, '')) ? '' : m)));
+    const cleanOrg = (s) => stripTrailingLocation(s.replace(/\s*[·•]\s*[^·•]+$/, (m) => (isLocationOnly(m.replace(/[·•]/g, '')) ? '' : m))).replace(EMP_TYPE_RE, '').trim();
+    // "Creative Director at Ignition Marketing Ltd (Full-time)", "Project Officer, Training, Manusher Jonno Foundation":
+    // a job title, then the organisation, on one line. Returns [title, organisation] or null.
+    const splitTitleOrg = (p, otherOrg) => {
+      const q = p.replace(EMP_TYPE_RE, '').trim();
+      let m = q.match(/^(.{2,70}?)\s+(?:at|@)\s+([A-Z(].{1,90})$/);
+      if (m) {
+        const [, a, b] = m;
+        const aw = a.split(/\s+/).length;
+        if (kindOf(b) !== 'title' && !isLocationOnly(b) && !/\d{3}/.test(a) && (kindOf(a) === 'title' || (aw <= 4 && /^[A-Z]/.test(a) && kindOf(a) !== 'org'))) return [a.trim(), cleanOrg(b)];
+      }
+      const c = q.split(/,\s+/);
+      if (!otherOrg && c.length >= 2 && c.length <= 4 && kindOf(c[0]) === 'title' && !/\b(?:department|dept|division|unit|section|lab|team|wing|cell|desk|experience|production|communications?)\s*\)?$/i.test(c[c.length - 1])) {
+        const last = c[c.length - 1];
+        if (kindOf(last) !== 'title' && !isDept(last) && !isLocationOnly(last) && /^[A-Z]/.test(last) && last.split(/\s+/).length >= 2 && (kindOf(last) === 'org' || !c.slice(1, -1).some((x) => kindOf(x) === 'org'))) return [c.slice(0, -1).join(', '), cleanOrg(last)];
+      }
+      return null;
+    };
     for (const block of segmentJobs(lines, anchor, 4)) {
       const e = { organisation: '', position: '', start: '', end: '', review: {} };
       // where each piece came from: its line, counted from the line with the dates (negative = above it)
@@ -988,14 +1013,21 @@
       let lastTitle = false;
       const setOrg = (s, i) => { e.organisation = cleanOrg(s); orgRel = rel(i); };
       const setPos = (s, i) => { e.position = s; posRel = rel(i); };
+      // "Title at Organisation" / "Title, Department, Organisation" on the job's own line (just above or on the date line)
+      for (const { t: p, i } of parts) {
+        if (e.organisation || e.position || anchorAt == null || i - anchorAt < -2 || i - anchorAt > 1) continue;
+        const so = splitTitleOrg(p, parts.some((q) => q.t !== p && ((Math.abs(q.i - anchorAt) <= 2 && (kindOf(q.t) === 'org' || isOrgAcronym(q.t))) || (q.i - anchorAt >= -2 && q.i - anchorAt <= 0 && !isLocationOnly(q.t)))));
+        if (so) { setPos(so[0], i); setOrg(so[1], i); e._split = p; }
+      }
       // Whole pieces that are clearly an organisation or a title go first, so a part of another piece can't take their place
       for (const { t: p, i } of parts) {
+        if (p === e._split) continue;
         const kind = kindOf(p);
         if (kind === 'org' && !e.organisation && !/,\s/.test(cleanOrg(p)) && kindOf(cleanOrg(p)) === 'org') setOrg(p, i);
         else if (kind === 'title' && !e.position && !/,\s|\s[-–—]\s/.test(p)) setPos(p, i);
       }
       for (const { t: p, i } of parts) {
-        if (p === e.organisation || p === e.position || cleanOrg(p) === e.organisation) continue;
+        if (p === e.organisation || p === e.position || cleanOrg(p) === e.organisation || p === e._split) continue;
         const kind = kindOf(p);
         const sub = p.split(/\s+at\s+|\s[-–—]\s|,\s+|\s+in\s+(?=[A-Z])/).map((s) => s.trim()).filter(Boolean);
         const kinds = sub.length > 1 ? new Set(sub.map(kindOf)) : new Set();
@@ -1066,7 +1098,7 @@
       }
       if (!e.start && !e.end) e.review.timeline = review('', 'No dates were found for this job.');
       if (e.position && hasDegree(e.position) && !kwHits(e.position, TITLE_KW).length) e._drop = true; // a degree, not a job
-      delete e._u; delete e._parts; delete e._orgRel; delete e._posRel; delete e._labelled;
+      delete e._u; delete e._parts; delete e._orgRel; delete e._posRel; delete e._labelled; delete e._split;
     }
     return entries.filter((e) => !e._drop);
   }
