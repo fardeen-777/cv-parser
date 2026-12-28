@@ -1105,8 +1105,9 @@
 
   // ---------------------------------------------------------------- education
   function fmtResult(kind, g) {
-    if (kind === 'gpa') return `${g[1].toUpperCase()} ${g[2]}` + (g[3] ? ` out of ${g[3]}` : '');
-    if (kind === 'ratio') return `GPA ${g[1]} out of ${g[2].replace(/\s/g, '.')}`;
+    // User rule 2026-12-28: the scale ("out of 4.00") is not written.
+    if (kind === 'gpa') return `${g[1].toUpperCase()} ${g[2]}`;
+    if (kind === 'ratio') return `${g[2].startsWith('4') ? 'CGPA' : 'GPA'} ${g[1]}`;
     if (kind === 'res') return `GPA ${g[1]}`;
     if (kind === 'div') { const w = { '1st': 'First', '2nd': 'Second', '3rd': 'Third' }[g[1].toLowerCase()] || (g[1][0].toUpperCase() + g[1].slice(1).toLowerCase()); return `${w} ${g[2][0].toUpperCase()}${g[2].slice(1).toLowerCase()}`; }
     if (kind === 'grade') return `Grade ${g[1]}`;
