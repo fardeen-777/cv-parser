@@ -72,9 +72,11 @@ function expLines(c) {
   return out;
 }
 // Records saved before the major had its own box keep it inside the degree name: split it out for showing.
-const eduOf = (e) => (e.major !== undefined ? e : { ...e, ...CVRules.splitMajor(e.degree, e.institution) });
-// User rule 2026-12-27: education reads degree, major, result, board/institute, timeline.
-const eduLines = (c) => (c.education || []).map(eduOf).map((e) => [e.degree, e.major, e.result, e.institution, period(e)].filter(Boolean).join(', '));
+// Results are written without their scale (user rule 2026-12-28): "CGPA 3.45 out of 4.00" -> "CGPA 3.45".
+const cleanResult = (r) => { const t = (r || '').replace(/^\s*result\s*[:\-]?\s*/i, '').trim(); const m = t.match(/^(\d\.\d{1,2})\s*(?:out\s*of|\/)\s*([45])(?:\.0+)?$/i); return m ? `${m[2] === '4' ? 'CGPA' : 'GPA'} ${m[1]}` : t.replace(/\s*(?:out\s*of|\/)\s*\d(?:\.\d+)?\s*$/i, '').trim(); };
+const eduOf = (e) => { const x = e.major !== undefined ? { ...e } : { ...e, ...CVRules.splitMajor(e.degree, e.institution) }; x.result = cleanResult(x.result); return x; };
+// User rule 2026-12-28: "Degree (Major), CGPA 3.45 or First Class, Board/institute, years".
+const eduLines = (c) => (c.education || []).map(eduOf).map((e) => [[e.degree, e.major ? `(${e.major})` : ''].filter(Boolean).join(' '), e.result, e.institution, period(e)].filter(Boolean).join(', '));
 function missingFields(c) {
   const m = [];
   for (const f of ['name', 'email', 'phone', 'address']) if (!(c[f] || '').trim()) m.push(f);
