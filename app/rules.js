@@ -1325,6 +1325,7 @@
     return res;
   }
 
-  const api = { extract, parseDob, normPeriodToken, ymText, jobMonths, totalMonths, ageYm, splitMajor };
+  const monthIndex = (tok, end) => { const a = ym(tok, end); return a ? a[0] * 12 + a[1] - 1 : null; };
+  const api = { extract, parseDob, normPeriodToken, ymText, jobMonths, totalMonths, ageYm, splitMajor, monthIndex };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CVRules = api;
 })(typeof self !== 'undefined' ? self : this);
