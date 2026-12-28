@@ -571,16 +571,51 @@ function rowsFor(docs) {
   return docs.map((d, i) => { const c = d.cand || {}; return [i + 1, c.name || '', c.father || '', c.email || '', c.phone || '', c.nid || '', c.address || '', c.district || '', c.thana || '', c.upazila || '', fmtDob(c.dob), ageOf(c), totalExp(c), expLines(c).join('\n'), eduLines(c).join('\n'), trainingLines(c).join('\n'), (c.skills || []).join('\n'), STATUS[d.status] || '', missingFields(c).map((m) => FIELDS[m]).join(', '), questions(c).length, d.fileName, (S.batches.get(d.batchId) || {}).name || '']; });
 }
 const safeName = (s) => (s || 'export').replace(/[^\w\- ]+/g, '_').trim().replace(/\s+/g, '_').slice(0, 80) || 'export';
+// Downloads (user rule 2026-12-28): jobs oldest first, numbered, with the dates on an indented line under each.
+function jobsChrono(c) {
+  const key = (e) => { const a = CVRules.monthIndex(e.start), b = CVRules.monthIndex(e.end, true); return [a == null ? Infinity : a, b == null ? Infinity : b]; };
+  return (c.experience || []).map((e, i) => ({ e, i, k: key(e) })).sort((x, y) => x.k[0] - y.k[0] || x.k[1] - y.k[1] || x.i - y.i).map((x) => x.e);
+}
+function expLinesNumbered(c, oneLine) {
+  const jobs = jobsChrono(c);
+  if (!jobs.length) return c.noExperience ? 'No work experience (fresher)' : '';
+  return jobs.map((e, k) => {
+    const head = `${k + 1}. ${[e.position, e.organisation].filter(Boolean).join(', ') || '(details missing)'}`;
+    const ln = jobLength(e), when = [period(e), ln].filter(Boolean).join(', ');
+    return oneLine ? head + (when ? ` (${when})` : '') : head + (when ? `\n      ${when}` : '');
+  }).join(oneLine ? '; ' : '\n');
+}
 function exportXlsx(docs, name) {
-  const ws = XLSX.utils.aoa_to_sheet([COLS, ...rowsFor(docs)]);
-  ws['!cols'] = [5, 24, 22, 28, 16, 18, 36, 16, 18, 14, 14, 16, 50, 60, 50, 36, 20, 28, 10, 28, 18].map((w) => ({ wch: w }));
+  const rows = rowsFor(docs);
+  const expCol = COLS.indexOf('Work experience');
+  docs.forEach((d, i) => { rows[i][expCol] = expLinesNumbered(d.cand || {}); });
+  const ws = XLSX.utils.aoa_to_sheet([COLS, ...rows]);
+  ws['!cols'] = [5, 24, 22, 28, 16, 18, 36, 16, 16, 16, 14, 22, 22, 70, 60, 50, 36, 20, 28, 28, 28, 18].map((w) => ({ wch: w }));
   ws['!autofilter'] = { ref: ws['!ref'] };
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Candidates');
-  save(safeName(name) + '.xlsx', new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' })));
+  const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+  xlsxWrap(buf).then((out) => save(safeName(name) + '.xlsx', out), () => save(safeName(name) + '.xlsx', new Uint8Array(buf)));
+}
+// The free SheetJS build writes no cell formatting, so lines inside a cell would show run together.
+// Add it to the file: every cell wraps its lines and sits at the top, the header row is bold and stays in view.
+async function xlsxWrap(buf) {
+  const z = await JSZip.loadAsync(buf);
+  let st = await z.file('xl/styles.xml').async('string');
+  st = st.replace(/<fonts count="1">(<font>([\s\S]*?)<\/font>)<\/fonts>/, (m, f, inner) => `<fonts count="2">${f}<font><b/>${inner}</font></fonts>`)
+    .replace(/<cellXfs count="1">([\s\S]*?)<\/cellXfs>/, (m, x) => `<cellXfs count="3">${x}<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs>`);
+  z.file('xl/styles.xml', st);
+  const name = Object.keys(z.files).find((f) => /^xl\/worksheets\/sheet1\.xml$/.test(f));
+  let sh = await z.file(name).async('string');
+  sh = sh.replace(/<row r="(\d+)"([^>]*)>([\s\S]*?)<\/row>/g, (m, r, a, cells) => `<row r="${r}"${a}>${cells.replace(/<c r="([A-Z]+\d+)"(?![^>]*\ss=)/g, `<c r="$1" s="${r === '1' ? 2 : 1}"`)}</row>`)
+    .replace('<sheetView workbookViewId="0"/>', '<sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView>');
+  z.file(name, sh);
+  return z.generateAsync({ type: 'uint8array' });
 }
 function exportCsv(docs, name) {
   const q = (v) => { const s = String(v).replace(/\n/g, '; '); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  save(safeName(name) + '.csv', '﻿' + [COLS, ...rowsFor(docs)].map((r) => r.map(q).join(',')).join('\r\n'));
+  const rows = rowsFor(docs); const expCol = COLS.indexOf('Work experience');
+  docs.forEach((d, i) => { rows[i][expCol] = expLinesNumbered(d.cand || {}, true); });
+  save(safeName(name) + '.csv', '﻿' + [COLS, ...rows].map((r) => r.map(q).join(',')).join('\r\n'));
 }
 function drawProfile(pdf, d, s, dry) {
   const c = d.cand || {}; const L = 50, R = 545, W = R - L; let y = 58;
