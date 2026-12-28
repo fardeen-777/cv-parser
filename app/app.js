@@ -568,9 +568,35 @@ async function save(filename, data) {
   try { await S.downloads.save({ filename, data }); }
   catch (e) { if (e && e.code !== 'declined') toast('Could not save the file' + (e.message ? ': ' + e.message : '.')); }
 }
-const COLS = ['#', 'Name', "Father's name", 'Email', 'Phone', 'NID number', 'Address', 'District (permanent)', 'Thana (permanent)', 'Upazila (permanent)', 'Date of birth', 'Age', 'Total experience', 'Work experience', 'Education', 'Training', 'Skills', 'Status', 'Missing fields', 'Open questions', 'Source file', 'Batch'];
+// Excel/CSV columns, in the order the user asked for (2026-12-28): name, father, education, age, district,
+// upazila/thana, professional experience, mobile, email, then everything else, with the admin's remark.
+const EXPORT_COLS = [
+  ['Candidate name', 26, (d, c) => c.name || ''],
+  ["Father's name", 22, (d, c) => c.father || ''],
+  ['Education', 60, (d, c) => eduLines(c).join('\n')],
+  ['Age', 22, (d, c) => ageOf(c)],
+  ['District (permanent)', 16, (d, c) => c.district || ''],
+  ['Upazila (permanent)', 16, (d, c) => c.upazila || ''],
+  ['Thana (permanent)', 16, (d, c) => c.thana || ''],
+  ['Total experience', 22, (d, c) => totalExp(c)],
+  ['Work experience', 70, (d, c) => expLines(c).join('\n')],
+  ['Mobile number', 16, (d, c) => c.phone || ''],
+  ['Email', 28, (d, c) => c.email || ''],
+  ['Address', 36, (d, c) => c.address || ''],
+  ['Date of birth', 14, (d, c) => fmtDob(c.dob)],
+  ['NID number', 18, (d, c) => c.nid || ''],
+  ['Training', 50, (d, c) => trainingLines(c).join('\n')],
+  ['Skills', 36, (d, c) => (c.skills || []).join('\n')],
+  ['Remark', 30, (d, c) => c.remark || ''],
+  ['Status', 20, (d) => STATUS[d.status] || ''],
+  ['Missing fields', 28, (d, c) => missingFields(c).map((m) => FIELDS[m]).join(', ')],
+  ['Open questions', 10, (d, c) => questions(c).length],
+  ['Source file', 28, (d) => d.fileName],
+  ['Batch', 18, (d) => (S.batches.get(d.batchId) || {}).name || ''],
+];
+const COLS = EXPORT_COLS.map((x) => x[0]);
 function rowsFor(docs) {
-  return docs.map((d, i) => { const c = d.cand || {}; return [i + 1, c.name || '', c.father || '', c.email || '', c.phone || '', c.nid || '', c.address || '', c.district || '', c.thana || '', c.upazila || '', fmtDob(c.dob), ageOf(c), totalExp(c), expLines(c).join('\n'), eduLines(c).join('\n'), trainingLines(c).join('\n'), (c.skills || []).join('\n'), STATUS[d.status] || '', missingFields(c).map((m) => FIELDS[m]).join(', '), questions(c).length, d.fileName, (S.batches.get(d.batchId) || {}).name || '']; });
+  return docs.map((d) => { const c = d.cand || {}; return EXPORT_COLS.map((x) => x[2](d, c)); });
 }
 const safeName = (s) => (s || 'export').replace(/[^\w\- ]+/g, '_').trim().replace(/\s+/g, '_').slice(0, 80) || 'export';
 // Downloads (user rule 2026-12-28): jobs oldest first, numbered, with the dates on an indented line under each.
@@ -592,7 +618,7 @@ function exportXlsx(docs, name) {
   const expCol = COLS.indexOf('Work experience');
   docs.forEach((d, i) => { rows[i][expCol] = expLinesNumbered(d.cand || {}); });
   const ws = XLSX.utils.aoa_to_sheet([COLS, ...rows]);
-  ws['!cols'] = [5, 24, 22, 28, 16, 18, 36, 16, 16, 16, 14, 22, 22, 70, 60, 50, 36, 20, 28, 28, 28, 18].map((w) => ({ wch: w }));
+  ws['!cols'] = EXPORT_COLS.map((x) => ({ wch: x[1] }));
   ws['!autofilter'] = { ref: ws['!ref'] };
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Candidates');
   const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
@@ -979,6 +1005,7 @@ function viewCv(main, id) {
     <h2>Candidate details <button type="button" class="tiny aisec" data-sec="personal" title="The AI reads only the personal details part of the CV and fills in the boxes below. Nothing is saved until you press Save.">AI: read personal details</button></h2>
     ${fld('name', 'Full name', 'text')}${fld('father', "Father's name", 'text')}${fld('email', 'Email', 'text')}${fld('phone', 'Phone', 'text')}${fld('nid', 'NID number', 'text')}${fld('address', 'Address', 'ta')}${fld('district', 'District (permanent address)', 'text')}${fld('thana', 'Thana (permanent address)', 'text')}${fld('upazila', 'Upazila (permanent address)', 'text')}${fld('dob', 'Date of birth (DD/MM/YYYY)', 'text', isoToDmy(c.dob), 'placeholder="DD/MM/YYYY" inputmode="numeric"')}${fld('age', 'Age', 'text', ageOf(c), c.dob ? 'readonly title="Worked out from the date of birth"' : 'placeholder="Only if there is no date of birth"')}
     <div class="field"><label for="f_skills">Skills (one per line)</label><textarea id="f_skills" rows="${Math.min(10, Math.max(3, (c.skills || []).length + 1))}">${esc((c.skills || []).join('\n'))}</textarea></div>
+    <div class="field"><label for="f_remark">Remark <span class="muted small">(your own note; goes into the Excel)</span></label><textarea id="f_remark" rows="2">${esc(c.remark || '')}</textarea></div>
     <h3>Work experience <button type="button" class="tiny aisec" data-sec="experience" title="The AI reads only the work experience part of the CV and fills in the boxes below. Nothing is saved until you press Save.">AI: read work experience</button> <span id="expTot" class="muted small" style="text-transform:none;letter-spacing:0">${esc(totalExpLine(c))}</span></h3>${sec('experience')}
     <label class="chk"><input type="checkbox" id="noexp" ${c.noExperience ? 'checked' : ''}> No work experience (fresher)</label>
     <div id="exps">${c.experience.map(expRow).join('')}</div><button type="button" class="tiny" id="addE">+ Add job</button>
@@ -1047,6 +1074,7 @@ function viewCv(main, id) {
     if (iso === null) { toast('The date of birth is not a real date. Use DD/MM/YYYY, for example 01/07/1993.'); $('#f_dob').focus(); return; }
     nc.dob = iso; if (iso) nc.age = '';
     nc.skills = $('#f_skills').value.split('\n').map((x) => x.trim()).filter(Boolean);
+    nc.remark = $('#f_remark').value.trim();
     nc.noExperience = $('#noexp').checked;
     const rows = (sel) => $$(sel).filter((r) => !$('[data-del]', r).checked).map((r) => { const o = {}; $$('[data-k]', r).forEach((i) => { o[i.dataset.k] = i.value.trim(); }); return o; }).filter((o) => Object.values(o).some(Boolean)).map((o) => ({ ...o, review: {} }));
     nc.experience = rows('[data-exp]'); nc.education = rows('[data-edu]'); nc.training = rows('[data-trn]');
