@@ -67,7 +67,8 @@ const undatedJobs = (jobs) => (jobs || []).filter((e) => (e.organisation || e.po
 const totalExpLine = (c) => { const t = totalExp(c), u = undatedJobs(c.experience); return (t ? `· ${t} in total` : '') + (u ? ` (${u} job${u === 1 ? '' : 's'} without full dates not counted)` : ''); };
 const trainingLines = (c) => (c.training || []).map((e) => { let l = [e.title, e.institute, period(e), e.duration].filter(Boolean).join(', '); if (e.topic && !(e.title || '').includes(e.topic)) l += ' — ' + e.topic; return l; }).filter(Boolean);
 function expLines(c) {
-  const out = (c.experience || []).map((e) => { let l = [e.position, e.organisation].filter(Boolean).join(', ') || '(details missing)'; if (period(e)) { const ln = jobLength(e); l += ` (${period(e)}${ln ? ', ' + ln : ''})`; } return l; });
+  // User rule 2026-12-29: only the job's length goes in the brackets, not its dates.
+  const out = (c.experience || []).map((e) => { let l = [e.position, e.organisation].filter(Boolean).join(', ') || '(details missing)'; const ln = jobLength(e); if (ln) l += ` (${ln})`; return l; });
   if (!out.length && c.noExperience) out.push('No work experience (fresher)');
   return out;
 }
@@ -746,6 +747,37 @@ function exportProfiles(docs, name) {
 
 // ================================================================ views
 let currentView = '';
+// A second horizontal scrollbar above every wide table, kept in step with the table's own one at the bottom.
+// It sticks to the top of the window while the table is on screen.
+function topScrollbars() {
+  for (const sc of $$('#view .scroll')) {
+    let bar = sc.previousElementSibling;
+    if (!bar || !bar.classList.contains('topscroll')) {
+      bar = document.createElement('div'); bar.className = 'topscroll'; bar.innerHTML = '<div></div>';
+      sc.parentNode.insertBefore(bar, sc);
+      let lock = false;
+      bar.addEventListener('scroll', () => { if (lock) { lock = false; return; } lock = true; sc.scrollLeft = bar.scrollLeft; });
+      sc.addEventListener('scroll', () => { if (lock) { lock = false; return; } lock = true; bar.scrollLeft = sc.scrollLeft; });
+    }
+    bar.firstElementChild.style.width = sc.scrollWidth + 'px';
+    bar.style.width = sc.clientWidth + 'px';
+    bar.classList.toggle('hidden', sc.scrollWidth <= sc.clientWidth + 1);
+  }
+}
+let tsT = null;
+const topScrollSoon = () => { clearTimeout(tsT); tsT = setTimeout(topScrollbars, 60); };
+window.addEventListener('resize', topScrollSoon);
+((fn) => (document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', fn) : fn()))(() => {
+  const v = document.getElementById('view');
+  if (v) new MutationObserver(topScrollSoon).observe(v, { childList: true, subtree: true });
+  // "Back to top" arrow, shown once the page has been scrolled down
+  const up = document.createElement('button');
+  up.type = 'button'; up.id = 'toTop'; up.title = 'Back to the top'; up.setAttribute('aria-label', 'Back to the top'); up.textContent = '\u2191';
+  up.onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
+  document.body.appendChild(up);
+  const show = () => up.classList.toggle('show', window.scrollY > 300);
+  window.addEventListener('scroll', show, { passive: true }); show();
+});
 function route() { return (location.hash || '#dashboard').slice(1) || 'dashboard'; }
 function render() {
   const v = route(); currentView = v;
