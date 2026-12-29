@@ -945,7 +945,13 @@
       }
       const prev = joined.length ? joined[joined.length - 1] : '';
       if (prev.trim() && l.trim() && /(?:,|\bat)\s*$/.test(prev) && prev.trim().split(/\s+/).length <= 8 && l.trim().split(/\s+/).length <= 8 && !anchor(l) && !anchor(prev) && !isSymbolBullet(l)) joined[joined.length - 1] = prev.replace(/\s+$/, '') + ' ' + l.trim();
-      else { const row = tableRow(l.replace(new RegExp(`(${YEAR}|${PRESENT})(?=[A-Z][a-z])`, 'g'), '$1  ')); joined.push(...orgPos, row); }
+      else {
+        const pre = l.replace(new RegExp(`(${YEAR}|${PRESENT})(?=[A-Z][a-z])`, 'g'), '$1  ');
+        // "Title | Organisation | Dhaka, Bangladesh  Oct 2025 - Sep 2026": the dates sit after the last cell; keep them
+        const dm = (pre.match(/\|/g) || []).length >= 2 ? pre.match(RANGE_RE) || pre.match(SINCE_RE) : null;
+        if (dm && dm.index > pre.lastIndexOf('|')) { const row = tableRow(pre.slice(0, dm.index).replace(/\s+$/, '')); joined.push(...orgPos, row + '  ' + dm[0]); }
+        else { const row = tableRow(pre); joined.push(...orgPos, row); }
+      }
     }
     for (const l of joined) {
       const t = norm(l);
@@ -978,7 +984,7 @@
     for (const block of segmentJobs(lines, anchor, 4)) {
       const e = { organisation: '', position: '', start: '', end: '', review: {} };
       // where each piece came from: its line, counted from the line with the dates (negative = above it)
-      const parts = []; let inDuties = false, anchorAt = null, orgRel = null, posRel = null, labelled = false;
+      const parts = [], pipeAt = new Set(); let inDuties = false, anchorAt = null, orgRel = null, posRel = null, labelled = false;
       block.forEach((raw, i) => {
         let line = raw;
         if (!e.start) {
@@ -996,6 +1002,7 @@
           // "• Title | Organisation | 2021-2026": a bullet that carries the dates is the job line, not a duty
           if (anchorAt === i) line = line.replace(BULLET_RE, '').replace(/^\s*[•●▪■►▶➢➤✓✔◆◇○◦\-\*·]\s*/, '');
         }
+        if (/\S\s*\|\s*\S/.test(raw)) pipeAt.add(i);
         if (DUTY_LABEL_RE.test(line)) { inDuties = true; return; }
         const om = line.match(ORG_LABEL_RE);
         if (om && !e.organisation) { e.organisation = cleanOrg(cleanFragment(om[1])); labelled = true; return; }
@@ -1057,7 +1064,7 @@
       }
       e._u = unknown.map((u) => ({ t: u.t, whole: u.whole, rel: rel(u.i) }));
       e._parts = parts.map(({ t, i }) => ({ t, rel: rel(i), kind: kindOf(t) }));
-      e._orgRel = orgRel; e._posRel = posRel; e._labelled = labelled;
+      e._orgRel = orgRel; e._posRel = posRel; e._labelled = labelled; e._pipe = [...pipeAt].map(rel);
       entries.push(e);
     }
     // Most CVs use one layout for every job (title line, then organisation line, then dates).
@@ -1089,6 +1096,12 @@
         const c = unknown.filter((u) => u.rel === e._posRel + 1 && u.rel <= 0 && !isLocationOnly(u.whole));
         if (c.length === 1 && unknown.filter((u) => u.rel === c[0].rel).length === 1) { e.organisation = cleanOrg(c[0].whole); unknown.splice(unknown.indexOf(c[0]), 1); }
       }
+      // "Business Development Executive | Toilo | Dhaka, Bangladesh": the one other cell beside the title is the organisation
+      if (!e.organisation && e.position && e._posRel != null && e._pipe.includes(e._posRel)) {
+        const c = unknown.filter((u) => u.rel === e._posRel && !isLocationOnly(u.whole) && u.t === u.whole);
+        if (c.length === 1 && c[0].t.split(/\s+/).length <= 8) { e.organisation = cleanOrg(c[0].t); unknown.splice(unknown.indexOf(c[0]), 1); }
+      }
+      if (e.position) { const np = e.position.replace(EMP_TYPE_RE, '').trim(); if (np && (np.match(/\(/g) || []).length === (np.match(/\)/g) || []).length) e.position = np; }
       // Common layout: "Company  [dates]" then the role on its own line (e.g. "Customer Support").
       // Only when it really reads like a role: short, no digits, not an all-caps name, not a department alone.
       if (e.organisation && !e.position && unknown.length) {
@@ -1103,7 +1116,7 @@
       }
       if (!e.start && !e.end) e.review.timeline = review('', 'No dates were found for this job.');
       if (e.position && hasDegree(e.position) && !kwHits(e.position, TITLE_KW).length) e._drop = true; // a degree, not a job
-      delete e._u; delete e._parts; delete e._orgRel; delete e._posRel; delete e._labelled; delete e._split;
+      delete e._u; delete e._parts; delete e._orgRel; delete e._posRel; delete e._labelled; delete e._split; delete e._pipe;
     }
     return entries.filter((e) => !e._drop);
   }
@@ -1198,6 +1211,9 @@
         for (let c of line.split(/\s{2,}|\t|\s*\|\s*/)) {
           c = norm(c);
           if (!c) continue;
+          // "MBA, Management Information Systems": the part after the comma is the major, not a new cell
+          const cm = c.match(/^([^,]{2,40}),\s*([A-Z][A-Za-z&\s]{3,60})$/);
+          if (cm && hasDegree(cm[1]) && !hasDegree(cm[2]) && !INST_KW.test(cm[2]) && !BOARD_RE.test(cm[2]) && !isLocationOnly(cm[2]) && !GROUP_WORDS.has(cm[2].trim().toLowerCase())) { cells.push(`${cm[1].trim()} in ${cm[2].trim()}`); continue; }
           if (hasDegree(c) && (instOutsideDegree(c) || YEAR_RE.test(c) || c.includes(','))) {
             cells.push(...c.split(new RegExp(`,\\s*|\\s+from\\s+|\\s+at\\s+|\\s[-–]\\s|\\(\\s*(?=${YEAR})`)).filter((s) => s.trim()));
           } else cells.push(c);

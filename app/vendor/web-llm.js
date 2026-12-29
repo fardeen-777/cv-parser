@@ -12334,7 +12334,9 @@ class LLMChatPipeline {
                     this.grammarCompiler =
                         yield libExports$1.GrammarCompiler.createGrammarCompiler(this.xgTokenizerInfo);
                 }
-                const grammar = responseFormat.type === undefined
+                // Patched for the CV parser: `json_object` with no schema used to pass `undefined` to the schema
+                // compiler ("Cannot pass non-string to std::string"); use the built-in JSON grammar instead.
+                const grammar = responseFormat.type === undefined || (responseFormat.type === "json_object" && typeof responseFormat.schema !== "string")
                     ? yield this.grammarCompiler.compileBuiltinJSONGrammar()
                     : responseFormat.type === "json_object"
                         ? yield this.grammarCompiler.compileJSONSchema(responseFormat.schema, true, undefined, undefined, true, 16)

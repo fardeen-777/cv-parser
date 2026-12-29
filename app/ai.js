@@ -73,10 +73,26 @@
   // One AI question at a time, with a short rest after each, so two buttons (or the automatic check and a
   // button) never make the graphics chip work twice as hard.
   let chain = Promise.resolve(), busy = 0;
+  // The answer as an object; tolerates ```json fences or a sentence around it.
+  function parseObj(content) {
+    const t = String(content || '');
+    try { return JSON.parse(t); } catch (_) { /* look for the object inside */ }
+    const a = t.indexOf('{'), b = t.lastIndexOf('}');
+    if (a < 0 || b <= a) throw new Error('no JSON object in the answer');
+    return JSON.parse(t.slice(a, b + 1));
+  }
   function complete(engine, req) {
     const run = chain.then(async () => {
       busy++;
-      try { return await engine.chat.completions.create(req); }
+      try {
+        try { return await engine.chat.completions.create(req); }
+        catch (err) {
+          // If the JSON-only mode can't start, ask again without it; the answer is still read as JSON.
+          if (!req.response_format || !/GrammarMatcher|grammar/i.test(String(err && (err.name + ' ' + err.message)))) throw err;
+          const plain = { ...req }; delete plain.response_format;
+          return await engine.chat.completions.create(plain);
+        }
+      }
       finally { busy--; touch(); await sleep(REST_MS); }
     });
     chain = run.catch(() => {});
@@ -155,7 +171,7 @@
     ];
     const r = await complete(engine, { messages: msgs, temperature: 0, max_tokens: 80, response_format: { type: 'json_object' } });
     let v = '';
-    try { v = String(JSON.parse(r.choices[0].message.content).value || '').trim(); } catch (_) { return null; }
+    try { v = String(parseObj(r.choices[0].message.content).value || '').trim(); } catch (_) { return null; }
     v = v.replace(/^["'\s]+|["'\s.,;:]+$/g, '');
     if (!v || !grounded(v, snip)) return null;
     if (t.kind === 'email' && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(v)) return null;
@@ -204,7 +220,7 @@
         temperature: 0, max_tokens: 700, response_format: { type: 'json_object' },
       }); } catch (e) { if (/context|window|exceed|too long/i.test(String(e && e.message))) continue; throw e; }
       let j;
-      try { j = JSON.parse(r.choices[0].message.content); } catch (_) { continue; }
+      try { j = parseObj(r.choices[0].message.content); } catch (_) { continue; }
       const ok = (v) => { v = str(v).replace(/^["'\s]+|["'\s.,;:]+$/g, ''); return v && grounded(v, part) ? v : ''; };
       for (const f of ['name', 'father', 'address', 'dob']) if (!res[f]) res[f] = ok(j[f]);
       if (!res.email) { const v = ok(j.email); if (/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(v)) res.email = v; }
@@ -291,7 +307,7 @@
         temperature: 0, max_tokens: 700, response_format: { type: 'json_object' },
       }); } catch (e) { if (/context|window|exceed|too long/i.test(String(e && e.message))) continue; throw e; }
       let j;
-      try { j = JSON.parse(r.choices[0].message.content); } catch (_) { continue; }
+      try { j = parseObj(r.choices[0].message.content); } catch (_) { continue; }
       const ok = (v) => { v = str(v).replace(/^["'\s]+|["'\s.,;:]+$/g, ''); return v && grounded(v, part) ? v : ''; };
       const when = (v) => { v = str(v); return PRESENT_RE.test(v) ? 'Present' : ok(v); };
       if (sec === 'personal') {
