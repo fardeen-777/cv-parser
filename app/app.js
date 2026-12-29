@@ -575,14 +575,13 @@ const EXPORT_COLS = [
   ["Father's name", 22, (d, c) => c.father || ''],
   ['Education', 60, (d, c) => eduLines(c).join('\n')],
   ['Age', 22, (d, c) => ageOf(c)],
-  ['District (permanent)', 16, (d, c) => c.district || ''],
-  ['Upazila (permanent)', 16, (d, c) => c.upazila || ''],
-  ['Thana (permanent)', 16, (d, c) => c.thana || ''],
+  ['District', 16, (d, c) => c.district || ''],
+  ['Upazila / Thana', 22, (d, c) => upazilaThana(c)],
   ['Total experience', 22, (d, c) => totalExp(c)],
   ['Work experience', 70, (d, c) => expLines(c).join('\n')],
-  ['Mobile number', 16, (d, c) => c.phone || ''],
+  ['Mobile number', 16, (d, c) => (c.phone || '').replace(/\D/g, '')],
   ['Email', 28, (d, c) => c.email || ''],
-  ['Address', 36, (d, c) => c.address || ''],
+  ['Address', 36, (d, c) => exportAddress(c.address)],
   ['Date of birth', 14, (d, c) => fmtDob(c.dob)],
   ['NID number', 18, (d, c) => c.nid || ''],
   ['Training', 50, (d, c) => trainingLines(c).join('\n')],
@@ -595,6 +594,24 @@ const EXPORT_COLS = [
   ['Batch', 18, (d) => (S.batches.get(d.batchId) || {}).name || ''],
 ];
 const COLS = EXPORT_COLS.map((x) => x[0]);
+// User rules 2026-12-29 for the downloads: upazila and thana share one cell; the word "permanent" never appears;
+// phone numbers are digits only.
+function upazilaThana(c) {
+  const u = (c.upazila || '').trim(), t = (c.thana || '').trim();
+  if (!u || !t || u.toLowerCase() === t.toLowerCase()) return u || t;
+  return `${u} / ${t}`;
+}
+function exportAddress(a) {
+  a = (a || '').trim();
+  const lab = a.match(/\(?\s*permanent(?:\s+address)?\s*\)?\s*[:;\-]\s*/i);
+  if (lab) {
+    const pres = a.slice(0, lab.index).replace(/^\s*present(?:\s+address)?\s*[:;\-]\s*/i, '').replace(/[\s|;,]+$/, '').trim();
+    const perm = a.slice(lab.index + lab[0].length).trim();
+    if (!perm || /^same(\s+as)?(\s+(the|above|present))*(\s+address)?\.?$/i.test(perm)) return pres;
+    return pres ? `${perm}; Present: ${pres}` : perm;
+  }
+  return a.replace(/\bpermanent\b\s*/gi, '').trim();
+}
 function rowsFor(docs) {
   return docs.map((d) => { const c = d.cand || {}; return EXPORT_COLS.map((x) => x[2](d, c)); });
 }

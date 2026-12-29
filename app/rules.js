@@ -663,17 +663,22 @@
       for (let i = 0; i < lines.length; i++) {
         const m = lines[i].match(rx);
         if (!m) continue;
-        const first = stripChars(m[1], ' :;-–');
+        const first = /[A-Za-z]-\s*$/.test(m[1]) ? m[1].trim().replace(/^[\s:;\-–]+/, '') : stripChars(m[1], ' :;-–');
         const parts = first ? [first] : [];
-        for (const nxt of lines.slice(i + 1, i + 4)) {
-          const n = nxt.trim();
+        let seen = 0;
+        for (let j = i + 1; j < lines.length && seen < 3; j++) {
+          const n = lines[j].trim();
+          const cut = parts.length && /[A-Za-z]-$/.test(parts[parts.length - 1]); // "Bagha, Ra-" + blank + "jshahi, Bangladesh"
+          if (!n && cut) continue;
+          if (n && cut && /^[a-z]/.test(n)) { parts[parts.length - 1] = parts[parts.length - 1].slice(0, -1) + n; continue; }
+          seen++;
           if (!n || classifyHeading(n)[0] || EMAIL_RE.test(n) || BD_MOBILE_RE.test(n) || RANGE_RE.test(n) || n.split(/\s+/).length > 15
             || /^\s*[(\[]\s*[0-9A-Za-z_]{1,3}\s*[)\]]/.test(n)) break; // next numbered item "(6) ..."
           if (looksLikeLabel(n) && !/^\s*(vill|village|post|p\.?\s?o|p\.?\s?s|upazill?a|thana|dist|district|road|house|c\/o|holding|ward|union)\b/i.test(n)) break;
           if (!addrKw.test(n) && parts.length) break;
           parts.push(n);
         }
-        const val = norm(parts.map((p) => stripChars(p, ' ,|।')).filter(Boolean).join(', '));
+        const val = norm(parts.map((p) => stripChars(p.replace(/([A-Za-z])-\s*$/, '$1'), ' ,|।')).filter(Boolean).join(', '));
         if (val) return val;
       }
       return '';
